@@ -144,9 +144,27 @@ func clear(origin: Vector3, end: Vector3) -> bool:
 func cell_for(p: Vector2) -> Vector2i:
 	return Vector2i((p/STEP).round())
 
+# 壁の反対側を除いた、同じ部屋で一番近い歩けるマス
+func standing_cell(to: Vector2) -> Vector2i:
+	var around := cell_for(to)
+	var best := around
+	var nearest := INF
+	for x in range(around.x-12,around.x+13):
+		for y in range(around.y-12,around.y+13):
+			var cell := Vector2i(x,y)
+			var p := Vector2(cell)*STEP
+			var distance := p.distance_squared_to(to)
+			if distance<nearest and grid.is_in_boundsv(cell) and not grid.is_point_solid(cell) and room_index(p)==room_index(to):
+				best = cell
+				nearest = distance
+	return best
+
 func route(from: Vector2, to: Vector2) -> PackedVector2Array:
 	# Targets such as a cat under a table may lie outside the walking grid.
-	var path := grid.get_point_path(cell_for(from),cell_for(to),true)
+	var goal := cell_for(to)
+	if grid.is_point_solid(goal):
+		goal = standing_cell(to)
+	var path := grid.get_point_path(cell_for(from),goal,true)
 	if path.size() > 1:
 		path.remove_at(0)
 	return path

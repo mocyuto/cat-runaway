@@ -67,6 +67,7 @@ func test():
 	check_hopping()
 	check_sight()
 	check_gameplay(file)
+	check_narrow_gaps()
 	game.sound.stop_all()
 	await create_timer(0.4).timeout
 	print("CHECKS ",count," FAILURES ",failures)
@@ -666,6 +667,24 @@ func check_sight():
 	check(npc.mode==npc.Mode.PATROL,"quiet outside hearing radius")
 	npc.hear(Vector2(0,-7),4)
 	check(npc.mode==npc.Mode.SEARCH,"investigate footfalls")
+
+func check_narrow_gaps():
+	# 静止した猫が捕まるまで
+	for p in [Vector2(-2.73,6.5),Vector2(-9.06,-2.76),Vector2(9.54,3.44),Vector2(-8.59,-2.58),Vector2(-7.81,-2.58)]:
+		for facing in [Vector2.UP,Vector2.DOWN]:
+			game.start()
+			game.pos = p
+			game.facing = facing
+			game.hiding = game.room.hiding(p)
+			wait_seconds(600)
+			check(game.phase==game.Phase.LOST,"cannot stay at %s facing %s forever" % [p,facing])
+	# 壁沿いに歩いても入れない家具の裏
+	for pair in [[Vector2(-1.9,-7.3),Vector2(-2.735,-7.36)],[Vector2(-2.7,0.6),Vector2(-2.75,1.4)],[Vector2(4.2,-7.3),Vector2(3.4,-7.36)],[Vector2(-9.1,-2.8),Vector2(-9.5,-2.859)],[Vector2(-7.81,-2.3),Vector2(-7.81,-2.66)],[Vector2(9.55,-1.4),Vector2(9.55,-2.1)]]:
+		var p: Vector2 = pair[0]
+		for i in 2000:
+			p = game.room.walk(p,p.direction_to(pair[1])*0.002)
+		check(p.distance_to(pair[1])>0.05,"cat cannot squeeze into "+str(pair[1]))
+	game.start()
 
 func check_gameplay(file: String):
 	# これまでのテストの記録を破棄
