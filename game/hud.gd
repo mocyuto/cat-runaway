@@ -18,6 +18,8 @@ const SOUND := Rect2(1001,26,151,42)
 const MUTE := Rect2(924,425,292,60)
 const TRACKS := [Rect2(940,277,260,6),Rect2(940,370,260,6)]
 
+const LEVEL_UP := ["","飼い主が本気になってきた！","飼い主がもっと本気になった！","飼い主が全力で探してる！"]
+
 var game
 var dragging := -1
 var regular: Font
@@ -285,6 +287,7 @@ func play():
 	# Round up so a distance outside the bonus radius never appears inside it.
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
+	draw_level_up()
 	if game.web and game.mouse_free>1:
 		hint("画面をクリックすると、マウスで見回せるよ")
 	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
@@ -305,6 +308,12 @@ func draw_score():
 	panel(Rect2(611,30,72,42),RED if bonus else TEAL,21)
 	label(Vector2(647,59),"×2" if bonus else "×1",23,CREAM,true,true)
 	label(Vector2(765,59),game.Record.format(game.tenths()),23,INK,true,true)
+
+func draw_level_up():
+	var level: int = game.keeper.level
+	if level>0 and game.elapsed-game.Owner.LEVELS[level].at<3:
+		panel(Rect2(465,90,350,42),RED,21)
+		label(Vector2(640,118),LEVEL_UP[level],19,CREAM,true,true)
 
 func hint(message: String):
 	var width := regular.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+64

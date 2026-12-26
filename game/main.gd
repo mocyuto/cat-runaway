@@ -214,6 +214,7 @@ func _physics_process(dt):
 
 func simulate(dt: float, direction: Vector2, sprint: bool):
 	elapsed += dt
+	keeper.adapt(elapsed)
 	swish = maxf(0,swish-dt)
 	noise = maxf(0,noise-dt)
 	var old := pos
@@ -234,7 +235,7 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		if step!=last:
 			sound.play_paw(step,running,hiding in House.LOW)
 			if running and hiding not in House.LOW:
-				keeper.hear(pos,4)
+				keeper.hear(pos,Owner.LEVELS[keeper.level].hearing)
 				noise = 0.23
 	if House.CURTAIN.has_point(pos) and not House.CURTAIN.has_point(old):
 		swish = 1.3
@@ -269,7 +270,7 @@ func display_play(dt: float):
 	actors.animate_cat(clock,stride,walking)
 	actors.person.position = Vector3(keeper.position.x,0,keeper.position.y)
 	actors.person.rotation.y = -Vector2.UP.angle_to(keeper.forward)
-	actors.animate_owner(keeper.stride,keeper.moving,keeper.crouch,clampf(keeper.reach_time*2,0,1))
+	actors.animate_owner(keeper.stride,keeper.moving,keeper.crouch,clampf(keeper.reach_time*2,0,1),keeper.look)
 	var cloth_distance := House.CURTAIN.grow(0.4).has_point(keeper.position)
 	room.curtain.rotation.x = sin(swish*12)*0.055*swish + (0.13 if cloth_distance else 0.0)
 	var low := hiding>=0 and hiding!=6
