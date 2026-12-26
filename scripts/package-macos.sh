@@ -32,7 +32,7 @@ version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 executable=$(plutil -extract CFBundleExecutable raw "$plist")
 test -x "$bundle/Contents/MacOS/$executable"
 test -s "$bundle/Contents/Resources/$executable.pck"
-lipo -verify_arch arm64 "$bundle/Contents/MacOS/$executable"
+lipo "$bundle/Contents/MacOS/$executable" -verify_arch arm64
 if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
   [[ "v$version" == "$GITHUB_REF_NAME" ]]
   [[ "$(plutil -extract CFBundleVersion raw "$plist")" == "$version" ]]
