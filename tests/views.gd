@@ -42,6 +42,11 @@ func run():
 	game.bonus_time = 50.2
 	view(Vector2(-5.35,-0.54),0.83,Vector2(-7.5,-0.41))
 	await snap("living")
+	game.elapsed = 121.0
+	game.keeper.adapt(game.elapsed)
+	await snap("level-up")
+	game.elapsed = 72.4
+	game.keeper.level = 1
 	view(Vector2(-4.94,-2.54),-PI/2,Vector2(-6,-4))
 	await snap("passage")
 	view(Vector2(0,-4.75),0,Vector2(0,-6))

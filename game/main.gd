@@ -214,6 +214,7 @@ func _physics_process(dt):
 
 func simulate(dt: float, direction: Vector2, sprint: bool):
 	elapsed += dt
+	keeper.adapt(elapsed)
 	swish = maxf(0,swish-dt)
 	noise = maxf(0,noise-dt)
 	var old := pos
@@ -234,7 +235,7 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		if step!=last:
 			sound.play_paw(step,running,hiding in House.LOW)
 			if running and hiding not in House.LOW:
-				keeper.hear(pos,4)
+				keeper.hear(pos,Owner.LEVELS[keeper.level].hearing)
 				noise = 0.23
 	if House.CURTAIN.has_point(pos) and not House.CURTAIN.has_point(old):
 		swish = 1.3

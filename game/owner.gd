@@ -9,7 +9,16 @@ const SITES := [
 	[2,8], [Vector2(-8.5,5.75),Vector2(-6.5,6.875)],
 	[Vector2(-2,7.125),Vector2(1,5)], [6,Vector2(6,4.5)]
 ]
+# 経過秒ごとの巡回・追跡の速さ、発見までの秒数、走る音に気づく距離
+# 追跡は猫の走り（毎秒3.6m）未満
+const LEVELS := [
+	{at=0.0,walk=1.2,chase=2.6,notice=0.8,hearing=4.0},
+	{at=30.0,walk=1.4,chase=2.8,notice=0.7,hearing=4.5},
+	{at=75.0,walk=1.6,chase=3.0,notice=0.6,hearing=5.0},
+	{at=120.0,walk=1.8,chase=3.3,notice=0.5,hearing=6.0},
+]
 var room
+var level := 0
 var mode := Mode.PATROL
 var position := Vector2(-4.5,-0.5)
 var forward := Vector2.LEFT
@@ -35,6 +44,10 @@ var circling := false
 func _init(house):
 	room = house
 	patrol()
+
+func adapt(elapsed: float):
+	while level+1<LEVELS.size() and elapsed>=LEVELS[level+1].at:
+		level += 1
 
 func order(next: Mode, point: Vector2, site := -1):
 	mode = next
@@ -154,7 +167,7 @@ func search_step(dt: float):
 	if visible:
 		forward = forward.slerp(position.direction_to(last_seen),minf(1.0,dt*7))
 	elif not path.is_empty():
-		advance(dt,2.6 if following_clue and inspect_id>=0 else 1.2)
+		advance(dt,LEVELS[level].chase if following_clue and inspect_id>=0 else LEVELS[level].walk)
 	else:
 		if timer==0:
 			if mode==Mode.PATROL:
@@ -176,7 +189,7 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 	moving = false
 	var witnessed: bool = visible and mode==Mode.CHASE and hide!=previous and hide in room.LOW
 	visible = sees(p,facing,hide)
-	alert = move_toward(alert,1.0 if visible else 0.0,dt/(0.8 if visible else 0.4))
+	alert = move_toward(alert,1.0 if visible else 0.0,dt/(LEVELS[level].notice if visible else 0.4))
 	if visible:
 		last_seen = p
 		if alert>=0.9999 and (mode!=Mode.PEEK or hide!=inspect_id):
@@ -197,7 +210,7 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 			if visible and alert>=0.9999 and inspect_id>=0:
 				# A head at the opening may already be visible from above.
 				if not path.is_empty():
-					advance(dt,2.6)
+					advance(dt,LEVELS[level].chase)
 				else:
 					arrived()
 					timer = dt
@@ -205,7 +218,7 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 				search_step(dt)
 		Mode.CHASE:
 			if position.distance_to(last_seen)>0.49 and not path.is_empty():
-				advance(dt,2.6)
+				advance(dt,LEVELS[level].chase)
 			if position.distance_to(last_seen)>0.01:
 				forward = position.direction_to(last_seen)
 		Mode.PEEK:

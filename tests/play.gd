@@ -55,7 +55,9 @@ func test():
 	check_scoring()
 	check_share()
 	check_routes()
-	check_patrol()
+	check_patrol(0)
+	check_patrol(game.Owner.LEVELS.size()-1)
+	check_levels()
 	check_sight()
 	check_gameplay(file)
 	game.sound.stop_all()
@@ -172,8 +174,9 @@ func check_routes():
 			p = house.walk(p,delta)
 		check(p.distance_to(pair[1])<0.001,"crawl through "+str(pair[0]))
 
-func check_patrol():
+func check_patrol(level: int):
 	var npc = game.Owner.new(game.room)
+	npc.level = level
 	var still := 0
 	var longest := 0
 	var peeks := {}
@@ -188,10 +191,11 @@ func check_patrol():
 			peeks[npc.inspect_id][npc.position] = true
 		last_mode = npc.mode
 	print("600 seconds visits ",npc.visits," sites ",npc.inspections," longest stop ",longest*STEP)
-	check(npc.visits.min()>=2 and longest<5*60,"patrol all rooms without stalling")
+	check(npc.visits.min()>=2 and longest<5*60,"patrol all rooms without stalling at level %d" % level)
 	for i in [0,1,2,3]:
-		check(peeks.get(i,{}).size()>=2,"peek from alternate sides %d" % i)
+		check(peeks.get(i,{}).size()>=2,"peek from alternate sides %d at level %d" % [i,level])
 	var guard = game.Owner.new(game.room)
+	guard.level = level
 	var center: Vector2 = game.room.HIDES[2].get_center()
 	guard.position = Vector2(6.25,0.25)
 	guard.order(guard.Mode.PATROL,guard.position,2)
@@ -200,7 +204,71 @@ func check_patrol():
 		if guard.tick(STEP,center,Vector2.UP,2,2):
 			caught = true
 			break
-	check(caught and guard.position.x>center.x,"reach the bed centre after going around")
+	check(caught and guard.position.x>center.x,"reach the bed centre after going around at level %d" % level)
+
+func check_levels():
+	var levels: Array = game.Owner.LEVELS
+	check(game.hud.LEVEL_UP.size()==levels.size(),"every level has a message")
+	for i in range(1,levels.size()):
+		var a: Dictionary = levels[i-1]
+		var b: Dictionary = levels[i]
+		check(b.at>a.at and b.walk>a.walk and b.chase>a.chase and b.notice<a.notice and b.hearing>a.hearing,"level %d is harder" % i)
+		game.start()
+		game.pos = Vector2(-7.6,-7.0)
+		game.elapsed = b.at-STEP*1.5
+		game.simulate(STEP,Vector2.ZERO,false)
+		check(game.keeper.level==i-1,"level %d waits for its time" % i)
+		game.simulate(STEP,Vector2.ZERO,false)
+		check(game.keeper.level==i,"level %d starts on time" % i)
+	check(levels[-1].chase<3.6,"cat can outrun the owner at the last level")
+	game.start()
+	check(game.keeper.level==0,"retry resets the level")
+	# 足音の届く距離と追跡の速さへの反映
+	for i in [0,levels.size()-1]:
+		game.start()
+		game.elapsed = levels[i].at
+		game.pos = Vector2(0,-6.4)
+		game.hiding = -1
+		game.keeper.position = Vector2(5.2,-6.4)
+		game.keeper.forward = Vector2.RIGHT
+		for j in 5:
+			game.simulate(STEP,Vector2.LEFT,true)
+		check((game.keeper.mode==game.Owner.Mode.SEARCH)==(i>0),"footsteps five metres away at level %d" % i)
+		var npc = game.Owner.new(game.room)
+		npc.level = i
+		npc.position = Vector2(-2.5,0)
+		npc.forward = Vector2.RIGHT
+		var time := 0.0
+		while npc.mode!=npc.Mode.CHASE and time<2:
+			npc.tick(STEP,Vector2(2.5,0),Vector2.UP,-1,-1)
+			time += STEP
+		check(absf(time-levels[i].notice)<STEP*2,"detection time at level %d" % i)
+		var from: Vector2 = npc.position
+		for j in 30:
+			npc.tick(STEP,Vector2(2.5,0),Vector2.UP,-1,-1)
+		check(absf(npc.position.distance_to(from)-levels[i].chase*0.5)<0.1,"chase speed at level %d" % i)
+		# 巡回、手がかりのある家具、発見済みの猫がいる家具へ向かう速さ
+		for part in ["patrol","clue","sighting"]:
+			npc = game.Owner.new(game.room)
+			npc.level = i
+			npc.position = Vector2(-2.5,0)
+			npc.forward = Vector2.RIGHT
+			npc.order(npc.Mode.PATROL,Vector2(2.5,0),-1 if part=="patrol" else 0)
+			npc.following_clue = part!="patrol"
+			var cat := Vector2(30,30)
+			if part=="sighting":
+				npc.alert = 1.0
+				cat = Vector2(2.5,0)
+			var before: float = npc.stride
+			for j in 30:
+				npc.path = game.room.route(npc.position,npc.target)
+				if part=="sighting":
+					npc.mode = npc.Mode.PATROL
+					npc.inspect_id = 0
+				npc.tick(STEP,cat,Vector2.UP,0 if part=="sighting" else -1,0)
+			var speed: float = levels[i].walk if part=="patrol" else levels[i].chase
+			check(absf((npc.stride-before)*0.56/PI-speed*0.5)<0.05,"%s speed at level %d" % [part,i])
+	game.start()
 
 func check_sight():
 	var npc = game.Owner.new(game.room)
