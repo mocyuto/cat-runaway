@@ -1,8 +1,8 @@
 # おふろはイヤ！
 
-[Mac版を開く](dist/Cat%20Runaway%20Sound.app) · [設計書](DESIGN.md)
+[リリース一覧](https://github.com/mocyuto/cat-runaway/releases) · [設計書](DESIGN.md)
 
-Appleシリコン搭載のMacで「Cat Runaway Sound.app」を開き、Returnで開始します。Godotのインストールは不要です。
+リリースの `Cat-Runaway-macOS.zip` を展開し、Appleシリコン搭載のMacで「Cat Runaway Sound.app」を開き、Returnで開始します。Godotのインストールは不要です。アドホック署名のみで、Appleの公証は受けていません。
 
 **逃げると毎秒1点、飼い主から5m以内なら毎秒2点です。** 壁や家具越しでも距離で判定します。画面上部には得点、現在の倍率、逃げた時間が並びます。たとえば30秒逃げて、そのうち12秒が2倍なら42点です。
 
@@ -35,6 +35,19 @@ mkdir -p dist
 godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 ```
 
-画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。9場面のPNGを `.tools/` に保存します。書き出しはローカル実行用の署名設定です。
+画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。9場面のPNGを `.tools/` に保存します。
+
+## Mac版のリリース
+
+公開せずに確認する場合は、[macOS リリース](https://github.com/mocyuto/cat-runaway/actions/workflows/release.yml) の「Run workflow」を実行します。ゲームと音声のテスト後、ZIPを展開し、アプリの署名、実行ファイル、ゲームデータを検証します。手動実行では配布ファイルをアップロードしません。
+
+ローカルでは `bash scripts/package-macos.sh` で同じ検証を行い、`dist/` にZIPとSHA-256チェックサムを作成できます。`godot` がパスにない場合は環境変数 `GODOT` に実行ファイルのパスを指定します。
+
+公開する場合は、対象コミットに `vX.Y.Z` 形式のタグを付け、そのタグをプッシュします。タグの番号がアプリのバージョンになり、検証に成功するとGitHub ReleasesにZIPとチェックサムが公開されます。以下は `v2.3.2` の例です。
+
+```sh
+git tag v2.3.2
+git push origin v2.3.2
+```
 
 [Godotのライセンス](GODOT-LICENSE.txt)
