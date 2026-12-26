@@ -23,6 +23,11 @@ func build(house, shapes):
 	bedroom()
 	window_seat()
 	furnish()
+	for id in room.BOXED:
+		var rect: Rect2 = room.HIDES[id].grow(-0.05 if id in [7,8] else -0.2)
+		room.boxes[id] = cartons(rect)
+	room.parcel = cartons(Rect2(-0.25,-0.2,0.5,0.4))
+	room.parcel.scale = Vector3.ONE*0.75
 
 func box(at: Vector3, size: Vector3, paint: String, edge := 0.0, solid := false):
 	if solid:
@@ -139,6 +144,24 @@ func window(x: float):
 	for side in [-1,1]:
 		for k in 4:
 			box(Vector3(x+side*(1.3+0.15*k),1.97,-7.2+0.075*(k%2)),Vector3(0.18,2.54,0.12),["f6b26a","ffd18a"][k%2],0.055)
+
+func cartons(rect: Rect2) -> Node3D:
+	var center := rect.get_center()
+	var group = art.group(room,Vector3(center.x,0,center.y))
+	var along := 0 if rect.size.x>rect.size.y else 1
+	var count := maxi(1,roundi(rect.size[along]/0.8))
+	for i in count:
+		var size := Vector3(rect.size.x,room.BOX_HEIGHT,rect.size.y)
+		var at := Vector3(0,size.y/2,0)
+		size[along*2] = rect.size[along]/count
+		at[along*2] = (i-(count-1)/2.0)*size[along*2]
+		size[along*2] -= 0.03
+		art.box(group,at,size,"d9a263",0.02)
+		var tape := size+Vector3.ONE*0.008
+		tape[along*2] = 0.09
+		art.box(group,at,tape,"f6e2b8")
+	group.hide()
+	return group
 
 func legs(rect: Rect2, h: float):
 	for x in [rect.position.x+0.12,rect.end.x-0.12]:

@@ -61,6 +61,8 @@ func test():
 	check_look()
 	check_stamina()
 	check_hurry()
+	check_boxes()
+	check_hopping()
 	check_sight()
 	check_gameplay(file)
 	game.sound.stop_all()
@@ -346,6 +348,195 @@ func check_hurry():
 		for j in 30:
 			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
 		check(npc.mode==npc.Mode.SEARCH and absf(npc.position.distance_to(Vector2(-2.5,0))-speed*0.5)<0.05,"speed towards the last sighting at level %d" % i)
+
+func check_boxes():
+	var house = game.room
+	var solids: int = house.solid.size()
+	var bodies: int = house.occluders.size()
+	game.start()
+	for id in house.BOXED:
+		house.plug(id)
+		var rect: Rect2 = house.HIDES[id]
+		for entry in house.ENTRIES[id]:
+			var p: Vector2 = entry
+			for i in 200:
+				p = house.walk(p,p.direction_to(rect.get_center())*0.02)
+			check(not rect.grow(0.13).has_point(p),"box keeps the cat out of %d" % id)
+		var a: Vector2 = house.ENTRIES[id][0]
+		var b: Vector2 = house.ENTRIES[id][1]
+		check(not house.clear(Vector3(a.x,0.2,a.y),Vector3(b.x,0.2,b.y)),"box blocks the view through %d" % id)
+	check(house.plugged==house.BOXED and house.solid.size()==solids+6 and house.occluders.size()==bodies+6,"boxes stay for the whole run")
+	for side in [Vector2(-3.35,-2.5),Vector2(-2.65,-2.5)]:
+		var p: Vector2 = house.push_out(side)
+		check(house.walk(p,Vector2(signf(side.x+3)*0.1,0))!=p,"cat beside a new box can walk away")
+	game.start()
+	check(house.plugged.is_empty() and house.solid.size()==solids and house.occluders.size()==bodies,"retry removes the boxes")
+	# 3回目の発見で箱、中に残った猫は捕獲
+	for stays in [true,false]:
+		game.start()
+		var npc = game.keeper
+		npc.findings[1] = npc.PATIENCE-1
+		game.pos = Vector2(0.7,-5.2)
+		game.hiding = 1
+		npc.position = Vector2(-1.625,-4.75)
+		npc.inspect_nearest(1,npc.position)
+		var time := 0.0
+		while npc.mode!=npc.Mode.PLUG and time<5:
+			game.simulate(STEP,Vector2.ZERO,false)
+			time += STEP
+		check(npc.mode==npc.Mode.PLUG and game.phase==game.Phase.PLAY,"box comes out when the cat is tracked down again")
+		if stays:
+			wait_seconds(npc.PLUG_TIME-0.1)
+			check(game.phase==game.Phase.PLAY and not house.plugged.has(1),"warning before the box closes")
+			wait_seconds(0.2)
+			check(game.phase==game.Phase.LOST,"cat left inside is caught")
+		else:
+			for i in roundi((npc.PLUG_TIME+0.1)/STEP):
+				game.simulate(STEP,Vector2.UP,false)
+			check(game.phase==game.Phase.PLAY and house.plugged==[1],"cat escapes before the box closes")
+			npc.order(npc.Mode.PATROL,npc.position,1)
+			for i in 10:
+				npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+			check(npc.mode==npc.Mode.PATROL,"owner does not peek into a box")
+	# ソファ裏の次はソファの下。ふさがれていれば巡回に復帰
+	for boxed in [false,true]:
+		game.start()
+		if boxed:
+			house.plug(0)
+		var searcher = game.Owner.new(house)
+		searcher.position = Vector2(-9.5,2.125)
+		searcher.hear(Vector2(-9.5,2.25),3)
+		var seen := []
+		for i in 900:
+			searcher.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+			if searcher.following_clue and searcher.inspect_id>=0 and not searcher.inspect_id in seen:
+				seen.append(searcher.inspect_id)
+		check(seen==([4] if boxed else [4,0]) and not searcher.following_clue,"checks behind the sofa, then under it, box %s" % boxed)
+	# 数える条件。猫が使った場所だけ、のぞき込み1回につき1回
+	game.start()
+	for case in [[true,true,1],[true,false,0],[false,true,0]]:
+		var npc = game.Owner.new(house)
+		npc.position = Vector2(0,-6)
+		if case[0]:
+			npc.used[1] = true
+		npc.order(npc.Mode.PATROL,npc.position,1)
+		npc.following_clue = case[1]
+		for i in 120:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		check(npc.findings.get(1,0)==case[2],"used %s clue %s counts %d" % case)
+		npc.order(npc.Mode.PATROL,Vector2(0,-6),1)
+		npc.following_clue = true
+		for i in 120:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		check(npc.findings.get(1,0)==(1 if case[0] else 0),"a place is not counted again until used, case %s %s" % [case[0],case[1]])
+	# 巡回ののぞき込みでは、その場所にいる猫だけ
+	for case in [[Vector2(0,-4.75),1],[Vector2(0,-3.3),0]]:
+		var npc = game.Owner.new(house)
+		npc.used[1] = true
+		npc.position = Vector2(0,-6)
+		npc.order(npc.Mode.PATROL,npc.position,1)
+		var hide: int = house.hiding(case[0])
+		var found := false
+		for i in 240:
+			npc.tick(STEP,case[0],Vector2.UP,hide,hide)
+			found = found or (npc.visible and npc.alert>=0.9999)
+			if i>5 and npc.mode!=npc.Mode.PEEK:
+				break
+		check(found and npc.findings.get(1,0)==case[1],"peek finds a cat at %s, counts %d" % case)
+	# 両側の足音に振り回されず、のぞき込みまで到達
+	var chaser = game.Owner.new(house)
+	chaser.position = Vector2(-4.5,-1)
+	for i in 240:
+		if i%20==0:
+			chaser.hear(Vector2(-3.6 if i%40 else -2.4,-2.5),5)
+		chaser.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		if chaser.mode==chaser.Mode.PEEK:
+			break
+	check(chaser.mode==chaser.Mode.PEEK and chaser.inspect_id==7,"footsteps on both sides do not stop the peek")
+	# 壁の向こうや、片側だけの足音は、発生地点へ
+	for steps in [[Vector2(1.95,1.25),Vector2(2.45,1.25)],[Vector2(-3.6,-2.5),Vector2(-3.6,-2.0)],[Vector2(-3.6,-2.5),Vector2(-3.6,-3.3)]]:
+		var listener = game.Owner.new(house)
+		listener.position = steps[0]+Vector2(0,1)
+		for at in steps:
+			listener.hear(at,5)
+		check(listener.mode==listener.Mode.SEARCH and listener.target==steps[1],"goes to the footsteps at %s" % steps[1])
+	var walled = game.Owner.new(house)
+	walled.position = Vector2(1,3)
+	walled.inspect_nearest(8,Vector2(2.2,2.5))
+	walled.hear(Vector2(2.45,1.25),5)
+	check(walled.mode==walled.Mode.SEARCH,"footsteps behind a wall change the destination")
+	check(house.hiding(Vector2(-7.6,1.72),4)==0,"front edge of the sofa counts as under it")
+	# 箱を押し込む間も、手の届く猫は捕獲
+	game.start()
+	game.pos = Vector2(0,-3.8)
+	game.hiding = -1
+	game.keeper.position = Vector2(0,-3.3)
+	game.keeper.inspect_id = 1
+	game.keeper.mode = game.keeper.Mode.PLUG
+	game.keeper.crouch = 1
+	game.keeper.alert = 1
+	wait_seconds(1)
+	check(game.phase==game.Phase.LOST and house.plugged.is_empty(),"cat within reach is caught while boxing")
+	# 箱に押し出されて飼い主の足元にいる猫
+	game.start()
+	house.plug(1)
+	game.pos = Vector2(-0.29,-5.691)
+	game.hiding = -1
+	game.keeper.position = Vector2(-0.25,-5.875)
+	game.keeper.forward = Vector2.DOWN
+	wait_seconds(3)
+	check(game.phase==game.Phase.LOST,"cat at the feet beside a closed box is caught")
+	game.start()
+	var npc = game.keeper
+	for i in 3:
+		npc.used[1] = true
+		npc.position = Vector2(0,-3.5)
+		npc.order(npc.Mode.PATROL,npc.position,1)
+		npc.following_clue = true
+		for j in 5:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		check((npc.mode==npc.Mode.PLUG)==(i==2),"visit %d to the same table" % (i+1))
+	npc.hear(npc.position,5)
+	check(npc.mode==npc.Mode.PLUG,"noise does not interrupt the box")
+	# 出口のすぐ外にいた猫は、箱が閉じた後も歩ける
+	game.pos = Vector2(0,-5.6)
+	game.hiding = -1
+	for i in roundi((npc.PLUG_TIME+0.1)/STEP):
+		game.simulate(STEP,Vector2.ZERO,false)
+	var beside: Vector2 = game.pos
+	for i in 30:
+		game.simulate(STEP,Vector2.UP,false)
+	check(house.plugged==[1] and game.phase==game.Phase.PLAY and game.pos.y<beside.y-0.5,"cat beside the closed box is not stuck")
+	game.show_title()
+	check(house.plugged.is_empty(),"title removes the boxes")
+
+func check_hopping():
+	# 飼い主が近づくたびに反対側へ抜ける猫。場所、休む位置、出入口の順
+	for run in [false,true]: for spot in [
+			[7,Vector2(-3.7,-2.5),Vector2(-3.7,-2.5),Vector2(-2.3,-2.5),Vector2(-2.3,-2.5)],
+			[7,Vector2(-3.4,-1.8),Vector2(-3.4,-2.5),Vector2(-2.6,-2.5),Vector2(-2.6,-3.2)],
+			[8,Vector2(2.6,3.2),Vector2(2.6,2.5),Vector2(3.4,2.5),Vector2(3.4,1.8)],
+			[0,Vector2(-7.6,0.3),Vector2(-7.6,0.3),Vector2(-7.6,2.1),Vector2(-7.6,2.1)],
+			[0,Vector2(-9.53,1.93),Vector2(-9.4,1.21),Vector2(-5.8,1.21),Vector2(-5.65,1.75)],
+			[1,Vector2(0,-5.9),Vector2(0,-5.9),Vector2(0,-3.6),Vector2(0,-3.6)],
+			[2,Vector2(7.65,-1.4),Vector2(7.65,-1.4),Vector2(7.65,1.9),Vector2(7.65,1.9)],
+			[3,Vector2(7,-6),Vector2(7,-6),Vector2(7,-4),Vector2(7,-4)]]:
+		game.start()
+		game.pos = spot[1]
+		game.hiding = game.room.hiding(game.pos)
+		var at := 1
+		var goal := 1
+		while game.phase==game.Phase.PLAY and not spot[0] in game.room.plugged and game.elapsed<300:
+			if game.pos.distance_to(spot[at])<0.06:
+				var near: float = game.keeper.position.distance_to(game.pos)
+				if at!=goal:
+					at += signi(goal-at)
+				elif near<2.5 and near<game.keeper.position.distance_to(spot[5-goal])+0.5:
+					goal = 5-goal
+			var delta: Vector2 = spot[at]-game.pos
+			game.simulate(STEP,delta.normalized() if delta.length()>0.05 else Vector2.ZERO,run)
+		check(game.elapsed<300,"cannot hop through %d forever from %s, running %s" % [spot[0],spot[1],run])
+	game.start()
 
 func check_look():
 	var levels: Array = game.Owner.LEVELS

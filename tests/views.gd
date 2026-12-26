@@ -66,6 +66,22 @@ func run():
 	game.keeper.timer = 1.8
 	game.display_play(0)
 	await snap("under")
+	game.keeper.mode = game.Owner.Mode.PLUG
+	game.keeper.forward = Vector2.DOWN
+	game.display_play(0)
+	await snap("plugging")
+	game.start()
+	for id in game.House.BOXED:
+		game.room.plug(id)
+	view(Vector2(-1.4,-2.75),0.75,Vector2(0.4,-2.6))
+	await snap("boxes")
+	view(Vector2(-5.2,0.1),0.95,Vector2(-7.5,-0.41))
+	await snap("boxes-sofa")
+	view(Vector2(5.6,0.58),-1.21,Vector2(4.15,0))
+	await snap("boxes-bed")
+	game.set_phase(game.Phase.PAUSE)
+	await snap("map-boxes")
+	game.set_phase(game.Phase.PLAY)
 	game.start()
 	view(Vector2(5.6,0.58),-1.21,Vector2(4.15,0))
 	await snap("bed")

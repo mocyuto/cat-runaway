@@ -87,7 +87,9 @@ func set_phase(next: Phase):
 
 func show_title():
 	set_phase(Phase.TITLE)
+	room.clear_boxes()
 	keeper = Owner.new(room)
+	draw_boxes()
 	actors.person.visible = false
 	actors.cat.visible = true
 	actors.cat.position = Vector3(-1.83,0.013,-5.63)
@@ -103,6 +105,7 @@ func show_title():
 
 func start():
 	sound.reset_chase()
+	room.clear_boxes()
 	keeper = Owner.new(room)
 	pos = House.START
 	facing = Vector2.RIGHT
@@ -258,8 +261,9 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		keeper.hear(pos,3)
 	var before := keeper.position
 	var old_step := floori(keeper.stride/PI)
-	var peeking := keeper.mode==Owner.Mode.PEEK
+	var last_mode := keeper.mode
 	var caught := keeper.tick(dt,pos,facing,hiding,previous)
+	pos = room.push_out(pos)
 	if hiding not in House.LOW and keeper.position.distance_to(pos)<0.39 and keeper.position.distance_to(pos)<before.distance_to(pos):
 		keeper.position = before
 		keeper.moving = false
@@ -275,10 +279,22 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		var step := floori(keeper.stride/PI)
 		if keeper.moving and old_step!=step:
 			sound.play_step(step)
-		if not peeking and keeper.mode==Owner.Mode.PEEK:
+		if keeper.mode!=last_mode and keeper.mode in [Owner.Mode.PEEK,Owner.Mode.PLUG]:
 			sound.play_peek()
 
+func draw_boxes():
+	for id in room.boxes:
+		room.boxes[id].visible = id in room.plugged
+	# ふさぎ終わるまでは、飼い主が手前の箱を1つ押し込む動き
+	var parcel: Node3D = room.parcel
+	parcel.visible = keeper.mode==Owner.Mode.PLUG
+	if parcel.visible:
+		var at := keeper.position+keeper.forward*lerpf(0.45,0.75,smoothstep(0.0,1.0,keeper.timer/Owner.PLUG_TIME))
+		parcel.position = Vector3(at.x,0,at.y)
+		parcel.rotation.y = -Vector2.UP.angle_to(keeper.forward)
+
 func display_play(dt: float):
+	draw_boxes()
 	actors.cat.position = Vector3(pos.x,0,pos.y)
 	actors.cat.rotation.y = -Vector2.UP.angle_to(facing)
 	actors.animate_cat(clock,stride,walking)
