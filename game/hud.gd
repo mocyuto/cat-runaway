@@ -1,0 +1,287 @@
+extends Control
+
+const CREAM := Color("fff6df")
+const TEAL := Color("165455")
+const INK := Color("373133")
+const RED := Color("ca482d")
+const GOLD := Color("ffc454")
+const DARK := Color("213c3bef")
+const START := Rect2(102,451,346,73)
+const AGAIN := Rect2(468,388,344,60)
+const BACK := Rect2(468,466,344,60)
+const CONTINUE := Rect2(468,310,344,60)
+const EXIT := Rect2(1166,26,88,42)
+const SOUND := Rect2(1001,26,151,42)
+const MUTE := Rect2(924,425,292,60)
+const TRACKS := [Rect2(940,277,260,6),Rect2(940,370,260,6)]
+
+var game
+var dragging := -1
+var regular := SystemFont.new()
+var bold := SystemFont.new()
+
+func _ready():
+	size = Vector2(1280,720)
+	regular.font_names = PackedStringArray(["Hiragino Maru Gothic ProN","Hiragino Sans"])
+	bold.font_names = PackedStringArray(["Hiragino Sans","Hiragino Kaku Gothic ProN"])
+	bold.font_weight = 800
+
+func label(at: Vector2, string: String, px: int, paint: Color, heavy := false, centered := false):
+	var font := bold if heavy else regular
+	if centered:
+		at.x -= font.get_string_size(string,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x/2
+	draw_string(font,at,string,HORIZONTAL_ALIGNMENT_LEFT,-1,px,paint)
+
+func panel(rect: Rect2, paint: Color, radius: int):
+	var style := StyleBoxFlat.new()
+	style.set_corner_radius_all(radius)
+	style.corner_detail = 12
+	style.bg_color = paint
+	draw_style_box(style,rect)
+
+func button(rect: Rect2, text: String, primary := false):
+	var hover := rect.has_point(get_local_mouse_position())
+	if primary:
+		panel(Rect2(rect.position+Vector2(0,5),rect.size),Color("953925"),31)
+	panel(rect,(RED.lightened(0.12) if hover else RED) if primary else (TEAL if hover else Color("ede5ce")),31)
+	label(rect.get_center()+Vector2(0,8),text,23,CREAM if primary or hover else TEAL,true,true)
+
+func paw(p: Vector2, s: float, paint: Color, angle := 0.0):
+	draw_circle(p,s*0.52,paint)
+	for x in [-1,1]:
+		draw_circle(p+Vector2(x*0.34,0.15).rotated(angle)*s,0.32*s,paint)
+	for i in 4:
+		var a := angle+(i-1.5)*0.61
+		draw_circle(p+Vector2(sin(a),-cos(a))*s*0.93,s*0.239,paint)
+
+func sparkle(p: Vector2, s: float, paint: Color):
+	var points := PackedVector2Array()
+	for i in 8:
+		points.append(p+Vector2.UP.rotated(i*PI/4)*s*(1.0 if i%2==0 else 0.34))
+	draw_colored_polygon(points,paint)
+
+func click(at: Vector2):
+	match game.phase:
+		game.Phase.TITLE,game.Phase.LOST:
+			if SOUND.has_point(at):
+				toggle_sound()
+			elif START.has_point(at):
+				game.start()
+			elif EXIT.has_point(at):
+				game.request_exit()
+			elif game.phase!=game.Phase.TITLE and Rect2(102,540,346,55).has_point(at):
+				game.show_title()
+		game.Phase.PAUSE:
+			if CONTINUE.has_point(at):
+				game.set_phase(game.Phase.PLAY)
+			elif AGAIN.has_point(at):
+				game.start()
+			elif BACK.has_point(at):
+				game.show_title()
+			elif Rect2(472,226,336,54).has_point(at):
+				game.sensitivity = 0.3+(at.x-490)/300*1.7
+			elif MUTE.has_point(at):
+				toggle_sound()
+			else:
+				for i in TRACKS.size():
+					if TRACKS[i].grow(19).has_point(at):
+						dragging = i
+						drag(at)
+						break
+
+func toggle_sound():
+	game.sound.toggle_mute()
+	queue_redraw()
+
+func drag(at: Vector2):
+	if dragging>=0:
+		var track: Rect2 = TRACKS[dragging]
+		game.sound.set_level(dragging==0,(at.x-track.position.x)/track.size.x)
+		queue_redraw()
+
+func end_drag(preview: bool):
+	if preview and dragging==1:
+		game.sound.play_paw(0,true,false)
+	dragging = -1
+
+func sound_badge(rect: Rect2):
+	var silent: bool = game.sound.muted
+	panel(rect,RED if silent else DARK,22)
+	var p := rect.position+Vector2(25,21)
+	draw_rect(Rect2(p-Vector2(9,4),Vector2(7,8)),CREAM)
+	draw_colored_polygon(PackedVector2Array([p+Vector2(-5,-4),p+Vector2(2,-9),
+		p+Vector2(2,9),p+Vector2(-5,4)]),CREAM)
+	if silent:
+		for side in [-1,1]:
+			draw_line(p+Vector2(6,side*4),p+Vector2(14,-side*4),CREAM,2,true)
+	else:
+		for radius in [7,12]:
+			draw_arc(p, radius,-0.74,0.74,12,CREAM,2,true)
+	label(p+Vector2(65,6),"M  解除" if silent else "M  消音",16,CREAM,true,true)
+
+func _draw():
+	if game.phase==game.Phase.PLAY:
+		play()
+	elif game.phase==game.Phase.PAUSE:
+		pause_menu()
+	else:
+		cover()
+
+func cover():
+	panel(Rect2(53,80,444,570),Color("48281538"),46)
+	panel(Rect2(53,72,444,570),CREAM,46)
+	panel(EXIT,DARK,22)
+	label(Vector2(1210,54),"終了",16,CREAM,true,true)
+	sound_badge(SOUND)
+	paw(Vector2(125,140),17,RED,-0.24)
+	label(Vector2(159,145),"C A T   R U N A W A Y",19,TEAL,true)
+	sparkle(Vector2(409,127),15,GOLD)
+	sparkle(Vector2(432,146),8,GOLD)
+	if game.phase==game.Phase.TITLE:
+		label(Vector2(97,247),"おふろは",76,TEAL,true)
+		label(Vector2(95,342),"イヤ！",101,RED,true)
+		paw(Vector2(414,314),25,GOLD,0.34)
+		label(Vector2(275,390),"逃げた時間  1秒につき1点",21,INK,true,true)
+		label(Vector2(275,422),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,21,RED,true,true)
+		button(START,"あそぶ    ↵",true)
+		label(Vector2(275,573),"W A S D   移動       Shift   走る",17,TEAL,true,true)
+		label(Vector2(275,604),"マウス・トラックパッドで見回す",16,INK,false,true)
+	else:
+		label(Vector2(275,219),"つかまった！",49,TEAL,true,true)
+		label(Vector2(275,287),"%d 点" % game.score(),56,RED,true,true)
+		label(Vector2(275,322),"逃げた時間   "+game.Record.format(game.tenths()),19,INK,true,true)
+		label(Vector2(275,347),"うち2倍の時間   "+game.Record.format(floori(game.bonus_time*10+0.00001)),16,TEAL,false,true)
+		panel(Rect2(97,360,356,58),GOLD,29)
+		if game.record.updated:
+			paw(Vector2(128,394),15,RED,-0.25)
+		var caption: String = "新記録" if game.record.updated else "最高スコア"
+		label(Vector2(282,398),"%s   %d 点" % [caption,game.record.best],22,INK,true,true)
+		if game.record.write_failed:
+			label(Vector2(275,441),"記録を保存できませんでした",14,RED,false,true)
+		button(START,"もう一度    ↵",true)
+		label(Vector2(275,576),"タイトルに戻る",18,TEAL,true,true)
+
+func pause_menu():
+	draw_rect(Rect2(0,0,1280,720),Color("10242599"))
+	panel(Rect2(421,98,438,524),CREAM,40)
+	label(Vector2(640,170),"ひとやすみ",39,TEAL,true,true)
+	label(Vector2(640,220),"視点の感度   %.1f  ×" % game.sensitivity,18,INK,true,true)
+	draw_line(Vector2(490,254),Vector2(790,254),TEAL,5,true)
+	draw_circle(Vector2(490+300*(game.sensitivity-0.3)/1.7,254),12,RED)
+	button(CONTINUE,"つづける    Esc",true)
+	button(AGAIN,"やり直す    R")
+	button(BACK,"タイトルに戻る")
+	label(Vector2(640,563),"WASD  移動     Shift  走る     ← →  視点",16,TEAL,true,true)
+	label(Vector2(640,591),"現在  %d 点     最高スコア  %d 点" % [game.score(),game.record.best],17,TEAL,true,true)
+	draw_map()
+	draw_sound_menu()
+
+func draw_sound_menu():
+	panel(Rect2(886,156,368,369),CREAM,27)
+	label(Vector2(1070,201),"サウンド",22,TEAL,true,true)
+	for i in TRACKS.size():
+		var level: float = game.sound.music_level if i==0 else game.sound.effects_level
+		var track: Rect2 = TRACKS[i]
+		var handle := track.position+Vector2(level*track.size.x,3)
+		label(track.position-Vector2(0,22),"BGM" if i==0 else "効果音・声",18,INK,true)
+		label(track.position+Vector2(234,-22),"%d%%" % roundi(level*100),17,TEAL,true,true)
+		panel(track,Color("d8d3be"),3)
+		panel(Rect2(track.position,Vector2(level*track.size.x,6)),TEAL,3)
+		draw_circle(handle,12,RED)
+	button(MUTE,"音を出す    M" if game.sound.muted else "消音する    M")
+
+func draw_map():
+	var center := Vector2(210,340)
+	panel(Rect2(26,156,368,369),CREAM,27)
+	label(Vector2(210,201),"家の地図",22,TEAL,true,true)
+	var scale_m := 16.0
+	var bounds := Rect2(center+game.House.LIMIT.position*scale_m,game.House.LIMIT.size*scale_m)
+	draw_rect(bounds,Color("f0dab9"))
+	draw_rect(bounds,TEAL,false,3)
+	for rect in game.room.walls:
+		draw_rect(Rect2(center+rect.position*scale_m,rect.size*scale_m),TEAL)
+	for i in game.House.ROOMS.size():
+		var p := center+Vector2((i%3-1)*104,(i/3-1)*83)
+		label(p+Vector2(0,5),game.House.ROOMS[i],13,INK,true,true)
+	for i in [7,8]:
+		draw_circle(center+game.House.HIDES[i].get_center()*scale_m,6,GOLD)
+	var cat: Vector2 = center+game.pos*scale_m
+	draw_circle(cat,8,RED)
+	draw_line(cat,cat+Vector2.UP.rotated(-game.yaw)*17,RED,4,true)
+	paw(Vector2(87,492),10,RED)
+	label(Vector2(106,495),"現在地",15,INK,true)
+	draw_circle(Vector2(208,490),6,GOLD)
+	label(Vector2(226,495),"猫の抜け穴",15,INK,true)
+
+func play():
+	var npc = game.keeper
+	var alarm := float(npc.alert)
+	var pursuit: bool = npc.mode==npc.Mode.CHASE
+	var status: String = game.House.ROOMS[game.room.room_index(game.pos)]
+	if game.hiding>=0:
+		status = game.House.HIDE_NAMES[game.hiding]
+	elif game.noise>0:
+		status = "音がした！"
+	if npc.reach_time>0:
+		status = "つかまる！"
+	elif pursuit:
+		status = "逃げて！"
+	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
+		status = "のぞいてくる！" if npc.timer<1.5 else "のぞいてる！"
+	elif alarm>0:
+		status = "見られてる"
+	elif npc.mode==npc.Mode.SEARCH:
+		status = "探してる"
+	panel(Rect2(26,24,247,63),RED if pursuit or npc.reach_time>0 else DARK,32)
+	var eye := Vector2(67,54)
+	var points := PackedVector2Array()
+	for i in 33:
+		var a := i*TAU/32
+		points.append(eye+Vector2(cos(a)*21,sin(a)*(2+11*alarm)))
+	draw_polyline(points,CREAM,3,true)
+	if alarm>0:
+		draw_circle(eye,alarm*8,GOLD)
+	label(Vector2(106,63),status,22,CREAM,true)
+	panel(Rect2(1117,24,138,45),DARK,23)
+	label(Vector2(1186,54),"Esc   休憩",17,CREAM,true,true)
+	sound_badge(Rect2(951,25,151,43))
+	# Two slipper prints orbit the centre in camera-relative direction.
+	var offset: Vector2 = (npc.position-game.pos).rotated(game.yaw)
+	var dist: float = npc.position.distance_to(game.pos)
+	var angle := Vector2.UP.angle_to(offset)
+	var marker := Vector2(640,360)+offset.normalized()*Vector2(516,208)
+	draw_circle(marker,29,DARK)
+	var color := Color("ff806a") if dist<3 else CREAM
+	for side in [-1,1]:
+		var p := marker+Vector2(side*8,side*4+sin(npc.stride)*side*3).rotated(angle)
+		draw_set_transform(p,angle,Vector2.ONE)
+		panel(Rect2(-5,-12,10,17),color,5)
+		draw_circle(Vector2(0,9),4,color)
+	draw_set_transform(Vector2.ZERO)
+	panel(Rect2(marker+Vector2(-32,27),Vector2(64,25)),DARK,12)
+	# Round up so a distance outside the bonus radius never appears inside it.
+	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
+	draw_score()
+	if npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
+		hint("のぞいてくる！  今のうちに反対側へ" if npc.timer<1.5 else "視線を切って逃げよう！")
+	elif game.elapsed<6 and game.hiding==4:
+		hint("「おふろだよ〜」    W で前へ   ·   黄色い枠は猫の抜け穴")
+	elif game.hiding>=0:
+		hint("足元をよく見て、逃げ道を探そう")
+	elif game.elapsed<16:
+		hint("Esc で家の地図   ·   走ると音で気づかれるよ")
+
+func draw_score():
+	var bonus: bool = game.in_bonus_range()
+	panel(Rect2(425,22,430,58),GOLD,29)
+	paw(Vector2(455,55),13,INK,-0.22)
+	var points := "%d 点" % game.score()
+	label(Vector2(539,61),points,30 if points.length()<8 else 23,INK,true,true)
+	panel(Rect2(611,30,72,42),RED if bonus else TEAL,21)
+	label(Vector2(647,59),"×2" if bonus else "×1",23,CREAM,true,true)
+	label(Vector2(765,59),game.Record.format(game.tenths()),23,INK,true,true)
+
+func hint(message: String):
+	var width := regular.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+64
+	panel(Rect2(640-width/2,635,width,49),DARK,25)
+	label(Vector2(640,667),message,18,CREAM,false,true)

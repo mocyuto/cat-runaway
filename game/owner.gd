@@ -1,0 +1,229 @@
+extends RefCounted
+
+enum Mode { PATROL, SEARCH, CHASE, PEEK }
+# Each room has inspection sites. Nonnegative values refer to furniture entrances.
+const SITES := [
+	[Vector2(-8.625,-5),Vector2(-5,-5.75)],
+	[1,7], [3,5], [0,4,9],
+	[Vector2(-1.875,0.5),Vector2(1.5,0.5)],
+	[2,8], [Vector2(-8.5,5.75),Vector2(-6.5,6.875)],
+	[Vector2(-2,7.125),Vector2(1,5)], [6,Vector2(6,4.5)]
+]
+var room
+var mode := Mode.PATROL
+var position := Vector2(-4.5,-0.5)
+var forward := Vector2.LEFT
+var target := Vector2.ZERO
+var last_seen := Vector2.ZERO
+var timer := 0.0
+var alert := 0.0
+var reach_time := 0.0
+var crouch := 0.0
+var stride := 0.0
+var moving := false
+var visible := false
+var path := PackedVector2Array()
+var inspect_id := -1
+var search_heading := Vector2.ZERO
+var visits := [0,0,0,0,0,0,0,0,0]
+var inspections := {}
+var remaining := [3,1,0,6,7,8,5,2,4]
+var patrol_room := -1
+var following_clue := false
+var circling := false
+
+func _init(house):
+	room = house
+	patrol()
+
+func order(next: Mode, point: Vector2, site := -1):
+	mode = next
+	target = point
+	path = room.route(position,point)
+	timer = 0
+	search_heading = forward
+	inspect_id = site
+
+func hear(at: Vector2, radius: float):
+	if mode in [Mode.CHASE, Mode.PEEK] or at.distance_to(position)>radius:
+		return
+	if mode==Mode.SEARCH and target.distance_to(at)<0.35:
+		return
+	following_clue = true
+	order(Mode.SEARCH,at)
+
+func patrol():
+	following_clue = false
+	circling = false
+	if remaining.is_empty():
+		# The oldest rooms get priority. Change the route among similarly old rooms.
+		remaining = [3,1,0,6,7,8,5,2,4]
+		if visits[3]%2:
+			remaining = [1,3,6,0,8,7,2,5,4]
+	patrol_room = remaining.front()
+	var options: Array = SITES[patrol_room]
+	var site = options[visits[patrol_room]%options.size()]
+	if site is Vector2:
+		order(Mode.PATROL,site)
+	else:
+		var entries: Array = room.ENTRIES[site]
+		var candidates := entries.filter(func(e): return room.room_index(e)==patrol_room)
+		var index: int = inspections.get(site,0)%candidates.size()
+		order(Mode.PATROL,candidates[index],site)
+
+func point3(p: Vector2, height: float) -> Vector3:
+	return Vector3(p.x,height,p.y)
+
+func sees(p: Vector2, facing: Vector2, hide: int) -> bool:
+	var diff := p-position
+	if diff.length()>7 or (diff.length()>0.42 and forward.dot(diff.normalized()) < cos(deg_to_rad(50))):
+		return false
+	# Walls, tabletops, cloth, legs and boxes all participate, even while peeking.
+	var eye := point3(position,lerpf(1.58,0.214,crouch))
+	var low: bool = hide in room.LOW
+	var head := point3(p+facing*0.14,0.188 if low else 0.35)
+	return room.clear(eye,head) or room.clear(eye,point3(p,0.163 if low else 0.224))
+
+func advance(dt: float, speed: float):
+	var budget := speed*dt
+	while not path.is_empty() and budget>0:
+		var delta := path[0]-position
+		if delta.length()>0.001:
+			var distance := minf(budget,delta.length())
+			forward = forward.rotated(clampf(forward.angle_to(delta),-distance*6,distance*6))
+			position += delta.normalized()*distance
+			stride += distance*PI/0.56
+			budget -= distance
+			moving = true
+		if position.distance_to(path[0]) < 0.001:
+			path.remove_at(0)
+
+func inspect_nearest(site: int, clue: Vector2, after_peek := false):
+	var closest := Vector2.ZERO
+	var distance := INF
+	var rect: Rect2 = room.HIDES[site]
+	for entry in room.ENTRIES[site]:
+		var approach: Vector2 = entry
+		if site<4:
+			# Line up with the last sighting, leaving space for the corner legs.
+			var edge := 0 if absf(entry.x-rect.get_center().x)>rect.size.x/2 else 1
+			var along := 1-edge
+			approach[along] = clampf(clue[along],rect.position[along]+0.46,rect.end[along]-0.46)
+			var side := signf(entry[edge]-rect.get_center()[edge])
+			approach[edge] = rect.get_center()[edge]+side*(rect.size[edge]/2+0.24)
+			var cell: Vector2i = room.cell_for(approach)
+			if room.grid.is_point_solid(cell):
+				cell[edge] += int(side)
+			approach = entry if room.grid.is_point_solid(cell) else Vector2(cell)*room.STEP
+		var d: float = approach.distance_to(clue)
+		if d<distance:
+			closest = approach
+			distance = d
+	following_clue = true
+	circling = after_peek
+	order(Mode.PATROL,closest,site)
+
+func investigate():
+	var site := -1
+	var distance := INF
+	for i in room.ENTRIES.size():
+		for entry in room.ENTRIES[i]:
+			var d: float = target.distance_to(entry)
+			if room.room_index(entry)==room.room_index(target) and d<distance:
+				site = i
+				distance = d
+	if site>=0:
+		inspect_nearest(site,target)
+	else:
+		patrol()
+
+func arrived():
+	if not following_clue:
+		visits[patrol_room] += 1
+		remaining.pop_front()
+	if inspect_id>=0:
+		inspections[inspect_id] = inspections.get(inspect_id,0)+1
+		search_heading = position.direction_to(room.HIDES[inspect_id].get_center())
+		if inspect_id in room.LOW:
+			mode = Mode.PEEK
+	else:
+		search_heading = forward
+	forward = search_heading
+
+func search_step(dt: float):
+	if visible:
+		forward = forward.slerp(position.direction_to(last_seen),minf(1.0,dt*7))
+	elif not path.is_empty():
+		advance(dt,2.6 if following_clue and inspect_id>=0 else 1.2)
+	else:
+		if timer==0:
+			if mode==Mode.PATROL:
+				arrived()
+			else:
+				search_heading = forward
+		timer += dt
+		if mode==Mode.PEEK:
+			return
+		var duration := 3.0 if mode==Mode.SEARCH else 2.0
+		forward = search_heading.rotated(sin(timer*TAU/duration)*1.65)
+		if timer>=duration:
+			if mode==Mode.SEARCH:
+				investigate()
+			else:
+				patrol()
+
+func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> bool:
+	moving = false
+	var witnessed: bool = visible and mode==Mode.CHASE and hide!=previous and hide in room.LOW
+	visible = sees(p,facing,hide)
+	alert = move_toward(alert,1.0 if visible else 0.0,dt/(0.8 if visible else 0.4))
+	if visible:
+		last_seen = p
+		if alert>=0.9999 and (mode!=Mode.PEEK or hide!=inspect_id):
+			if hide in room.LOW:
+				if inspect_id!=hide or mode!=Mode.PATROL:
+					inspect_nearest(hide,p)
+			elif mode!=Mode.CHASE or target.distance_to(p)>0.135:
+				order(Mode.CHASE,p)
+	elif mode==Mode.CHASE:
+		if witnessed:
+			inspect_nearest(hide,last_seen)
+		else:
+			following_clue = true
+			order(Mode.SEARCH,last_seen)
+
+	match mode:
+		Mode.PATROL, Mode.SEARCH:
+			if visible and alert>=0.9999 and inspect_id>=0:
+				# A head at the opening may already be visible from above.
+				if not path.is_empty():
+					advance(dt,2.6)
+				else:
+					arrived()
+					timer = dt
+			else:
+				search_step(dt)
+		Mode.CHASE:
+			if position.distance_to(last_seen)>0.49 and not path.is_empty():
+				advance(dt,2.6)
+			if position.distance_to(last_seen)>0.01:
+				forward = position.direction_to(last_seen)
+		Mode.PEEK:
+			timer += dt
+			if timer>=3.5 and reach_time<=0:
+				patrol()
+			elif visible and alert>=0.9999:
+				forward = position.direction_to(last_seen)
+				if position.distance_to(last_seen)>1.29 and not circling and crouch>=0.98:
+					inspect_nearest(inspect_id,last_seen,true)
+			elif timer>=1.5 and not visible:
+				forward = search_heading.rotated(0.48*sin((timer-1.5)*PI))
+	crouch = move_toward(crouch,1.0 if mode==Mode.PEEK else 0.0,dt/(1.5 if mode==Mode.PEEK else 0.35))
+	var attempting := visible and (mode==Mode.CHASE or (mode==Mode.PEEK and alert>=0.9999 and crouch>=0.98))
+	var hand := point3(position+forward*(0.65 if mode==Mode.PEEK else 0.35),0.23)
+	var body := point3(p,0.20)
+	if attempting and hand.distance_to(body)<=0.65 and room.clear(point3(position,0.23),hand) and room.clear(hand,body):
+		reach_time += dt
+	else:
+		reach_time = 0.0
+	return reach_time>=0.5

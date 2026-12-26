@@ -1,0 +1,80 @@
+extends SceneTree
+## Mac rendering smoke test with a private score, independent of the player's save.
+var game
+
+func _initialize():
+	run.call_deferred()
+
+func snap(label):
+	game.hud.queue_redraw()
+	for i in 6:
+		await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	print(label," ",image.get_size())
+	image.save_png("res://.tools/"+label+".png")
+
+func view(p: Vector2, angle: float, npc: Vector2):
+	game.pos = p
+	game.hiding = game.room.hiding(p)
+	game.keeper.position = npc
+	game.yaw = angle
+	game.facing = Vector2.UP.rotated(-angle)
+	game.display_play(1)
+
+func run():
+	DirAccess.make_dir_recursive_absolute("res://.tools")
+	game = load("res://main.tscn").instantiate()
+	game.record = game.Record.new("res://.tools/view-test.dat")
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.set_process_input(false)
+	game.clock = 1.3
+	game.show_title()
+	await snap("title")
+	game.start()
+	await snap("start")
+	game.set_phase(game.Phase.PAUSE)
+	await snap("map")
+	game.set_phase(game.Phase.PLAY)
+	game.elapsed = 72.4
+	game.bonus_time = 50.2
+	view(Vector2(-5.35,-0.54),0.83,Vector2(-7.5,-0.41))
+	await snap("living")
+	view(Vector2(-4.94,-2.54),-PI/2,Vector2(-6,-4))
+	await snap("passage")
+	view(Vector2(0,-4.75),0,Vector2(0,-6))
+	game.keeper.forward = Vector2.DOWN
+	game.keeper.mode = game.Owner.Mode.PEEK
+	game.keeper.inspect_id = 1
+	game.keeper.crouch = 1
+	game.keeper.timer = 1.8
+	game.display_play(0)
+	await snap("under")
+	game.start()
+	view(Vector2(5.6,0.58),-1.21,Vector2(4.15,0))
+	await snap("bed")
+	view(Vector2(-5,-3.86),0.92,Vector2(-8,-4))
+	await snap("kitchen")
+	# Measure rendered frames without synchronous PNG readback or user input.
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for sample in 5:
+		var started := Time.get_ticks_msec()
+		var frames := 0
+		while Time.get_ticks_msec()-started<1100:
+			game.clock += 1.0/60
+			game.phase = game.Phase.PLAY
+			game.yaw = 0.92+0.55*sin(game.clock)
+			game.display_play(1.0/60)
+			game.hud.queue_redraw()
+			await RenderingServer.frame_post_draw
+			frames += 1
+		print("fps ",frames*1000.0/(Time.get_ticks_msec()-started)," focused ",root.has_focus())
+	game.elapsed = 207.4
+	game.bonus_time = 125.8
+	game.record.best = game.score()
+	game.record.updated = true
+	game.result_time = 2
+	game.set_phase(game.Phase.LOST)
+	game.display_result()
+	await snap("lost")
+	quit()
