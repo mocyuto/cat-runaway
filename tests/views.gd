@@ -31,6 +31,8 @@ func run():
 	game.clock = 1.3
 	game.show_title()
 	await snap("title")
+	game.record.best = 12345
+	await snap("title-best")
 	game.start()
 	await snap("start")
 	game.set_phase(game.Phase.PAUSE)

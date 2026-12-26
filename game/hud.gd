@@ -154,8 +154,10 @@ func cover():
 		label(Vector2(275,390),"逃げた時間  1秒につき1点",21,INK,true,true)
 		label(Vector2(275,422),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,21,RED,true,true)
 		button(START,"あそぶ    "+enter_key,true)
-		label(Vector2(275,573),"W A S D   移動       Shift   走る",17,TEAL,true,true)
-		label(Vector2(275,604),"マウス・トラックパッドで見回す",16,INK,false,true)
+		if game.record.best>0:
+			label(Vector2(275,555),"最高スコア   %d 点" % game.record.best,20,INK,true,true)
+		label(Vector2(275,587),"W A S D   移動       Shift   走る",17,TEAL,true,true)
+		label(Vector2(275,614),"マウス・トラックパッドで見回す",16,INK,false,true)
 	else:
 		label(Vector2(275,219),"つかまった！",49,TEAL,true,true)
 		label(Vector2(275,287),"%d 点" % game.score(),56,RED,true,true)
