@@ -53,6 +53,7 @@ func test():
 	check(game.Record.format(2074)=="03:27.4","time format")
 	check_web()
 	check_scoring()
+	check_share()
 	check_routes()
 	check_patrol()
 	check_sight()
@@ -115,6 +116,36 @@ func check_scoring():
 	key(KEY_R)
 	check(game.score()==0 and game.bonus_time==0 and game.record.best==0,"discarding a run clears bonus without saving")
 	check(game.Record.PATH!="user://best-time.dat","time records kept separate from points")
+
+func check_share():
+	var hud = game.hud
+	var opened: Array[String] = []
+	hud.open_url = func(url: String): opened.append(url)
+	var at: Vector2 = hud.SHARE.get_center()
+	game.start()
+	game.elapsed = 30.0
+	game.bonus_time = 12.0
+	hud.click(at)
+	game.set_phase(game.Phase.PAUSE)
+	hud.click(at)
+	game.show_title()
+	hud.click(at)
+	check(opened.is_empty(),"share works only on the result screen")
+	game.set_phase(game.Phase.LOST)
+	hud.click(at)
+	check(opened.size()==1 and game.phase==game.Phase.LOST and game.score()==42,"share keeps the result")
+	var url: String = "" if opened.is_empty() else opened[0]
+	check(url.begins_with("https://x.com/intent/post?text=") and url.to_utf8_buffer().size()==url.length()
+		and not " " in url,"share address is encoded")
+	var parts := url.get_slice("?",1).split("&")
+	check(parts.size()==2 and parts[0].uri_decode()=="text=「おふろはイヤ！」で 42 点とったよ！"
+		and parts[1].uri_decode()=="url=https://yutosuzuki.com/games/cat-runaway/","share text and game address")
+	hud.click(hud.TITLE.get_center())
+	check(game.phase==game.Phase.TITLE,"result returns to title")
+	game.set_phase(game.Phase.LOST)
+	key(KEY_ENTER)
+	check(game.phase==game.Phase.PLAY and opened.size()==1,"Return replays without sharing")
+	hud.open_url = OS.shell_open
 
 func check_routes():
 	var house = game.room
