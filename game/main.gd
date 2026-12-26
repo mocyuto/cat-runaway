@@ -45,6 +45,9 @@ var swish := 0.0
 var arm_length := 0.0
 var noise := 0.0
 var closing := false
+var web := OS.has_feature("web")
+var mouse_locked := false
+var mouse_free := 0.0
 
 func _ready():
 	get_tree().auto_accept_quit = false
@@ -68,6 +71,8 @@ func _ready():
 
 func set_phase(next: Phase):
 	phase = next
+	mouse_locked = false
+	mouse_free = 0
 	hud.end_drag(false)
 	sound.change_phase(self)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if phase==Phase.PLAY else Input.MOUSE_MODE_VISIBLE
@@ -115,12 +120,13 @@ func start():
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		request_exit()
-	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+	# ブラウザから届くのはウィンドウ側の通知のみ
+	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT or (web and what==NOTIFICATION_WM_WINDOW_FOCUS_OUT):
 		sound.set_focus(false)
 		hud.end_drag(false)
 		if phase==Phase.PLAY:
 			set_phase(Phase.PAUSE)
-	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN or (web and what==NOTIFICATION_WM_WINDOW_FOCUS_IN):
 		sound.set_focus(true)
 
 func request_exit():
@@ -142,6 +148,8 @@ func _input(event):
 		hud.drag(event.position)
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			if web and phase==Phase.PLAY:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			hud.click(event.position)
 		else:
 			hud.end_drag(true)
@@ -158,7 +166,9 @@ func _input(event):
 				if phase==Phase.PLAY:
 					set_phase(Phase.PAUSE)
 				elif phase==Phase.PAUSE:
-					set_phase(Phase.PLAY)
+					# ブラウザのEscはマウス固定の解除専用
+					if not web:
+						set_phase(Phase.PLAY)
 				else:
 					show_title()
 			KEY_R:
@@ -168,7 +178,22 @@ func _input(event):
 				if phase==Phase.PAUSE:
 					sensitivity += 0.1 if event.keycode==KEY_RIGHT else -0.1
 
+# マウス固定中のEscはゲームに届かないため、固定の解除を休憩の合図に使用
+func watch_mouse(dt: float):
+	var locked := Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
+	if phase!=Phase.PLAY:
+		# 休憩後に遅れて届いた固定の解除
+		if locked:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif mouse_locked and not locked:
+		set_phase(Phase.PAUSE)
+	else:
+		mouse_locked = locked
+		mouse_free = 0.0 if locked else mouse_free+dt
+
 func _physics_process(dt):
+	if web:
+		watch_mouse(dt)
 	if phase==Phase.PLAY:
 		var keys := Vector2(
 			int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),

@@ -44,7 +44,8 @@ func lighting():
 	room.add_child(sun)
 	sun.rotation_degrees = Vector3(-49,147,0)
 	sun.light_color = Color("fff0cf")
-	sun.light_energy = 1.65
+	# Compatibilityは影付きの光をsRGBで加算するため、弱めて他の描画方式と同じ明るさに調整
+	sun.light_energy = 0.24 if RenderingServer.get_current_rendering_method()=="gl_compatibility" else 1.65
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 28
 	sun.shadow_normal_bias = 0.7

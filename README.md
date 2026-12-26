@@ -6,7 +6,7 @@
 
 **逃げると毎秒1点、飼い主から5m以内なら毎秒2点です。** 壁や家具越しでも距離で判定します。画面上部には得点、現在の倍率、逃げた時間が並びます。たとえば30秒逃げて、そのうち12秒が2倍なら42点です。
 
-休憩中やほかのアプリを操作している間は加点されません。捕まったときに最高スコアをMacに保存します。以前の最長時間は別ファイルに残ります。
+休憩中やほかのアプリを操作している間は加点されません。捕まったときに最高スコアをMac（ブラウザ版ではブラウザ）に保存します。以前の最長時間は別ファイルに残ります。
 
 ソファ裏からWで前に進み、左を向いてキッチンや廊下へ。画面の足跡で飼い主の方向と距離、目の開き具合で見つかりそうな度合いが分かります。飼い主が家具の前でかがんだら、反対側に抜けるチャンスです。黄色い枠に肉球マークが付いた穴は猫だけが通れます。
 
@@ -25,7 +25,7 @@
 
 ## 開発
 
-[Godot 4.8](https://godotengine.org/) と同じバージョンのmacOS書き出しテンプレートを使います。プロジェクトのルートで以下を実行します。
+[Godot 4.8](https://godotengine.org/) と同じバージョンのmacOS・Web書き出しテンプレートを使います。プロジェクトのルートで以下を実行します。
 
 ```sh
 godot --headless --import
@@ -36,6 +36,18 @@ godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 ```
 
 画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。9場面のPNGを `.tools/` に保存します。
+
+## ブラウザ版
+
+キーボードのあるパソコンのブラウザで遊べます。次のコマンドを実行し、<http://localhost:8060> を開きます。`index.html` を直接開いても動きません。
+
+```sh
+mkdir -p dist/web
+godot --headless --export-release Web dist/web/index.html
+python3 -m http.server 8060 --bind 127.0.0.1 --directory dist/web
+```
+
+Escで休憩し、Returnか「つづける」で再開します。別のタブやアプリに移ると自動で休憩になります。マウスで見回せないときは画面をクリックします。
 
 ## Mac版のリリース
 
@@ -50,4 +62,4 @@ git tag v2.3.2
 git push origin v2.3.2
 ```
 
-[Godotのライセンス](GODOT-LICENSE.txt)
+[Godotのライセンス](GODOT-LICENSE.txt) · [ブラウザ版のフォント（Zen Maru Gothic）のライセンス](fonts/OFL.txt)
