@@ -51,6 +51,7 @@ func test():
 	key(KEY_R)
 	check(game.elapsed==0 and not FileAccess.file_exists(file),"discard attempt")
 	check(game.Record.format(2074)=="03:27.4","time format")
+	check_web()
 	check_scoring()
 	check_routes()
 	check_patrol()
@@ -60,6 +61,34 @@ func test():
 	await create_timer(0.4).timeout
 	print("CHECKS ",count," FAILURES ",failures)
 	quit(failures)
+
+func check_web():
+	for weight in ["Medium","Black"]:
+		var font: Font = load("res://fonts/ZenMaruGothic-%s.ttf" % weight)
+		var missing := ""
+		for name in ["hud","house"]:
+			for c in FileAccess.get_file_as_string("res://game/%s.gd" % name):
+				# The web build spells out this key.
+				if c.unicode_at(0)>32 and c!="↵" and not font.has_char(c.unicode_at(0)):
+					missing += c
+		check(missing=="","web font %s has every character %s" % [weight,missing])
+	game.web = true
+	game.start()
+	game._physics_process(STEP)
+	check(game.phase==game.Phase.PLAY and game.mouse_free>0,"web play without a mouse lock")
+	game.mouse_locked = true
+	game._physics_process(STEP)
+	check(game.phase==game.Phase.PAUSE,"web pause when the browser releases the mouse")
+	key(KEY_ESCAPE)
+	check(game.phase==game.Phase.PAUSE,"web Esc never resumes")
+	key(KEY_ENTER)
+	check(game.phase==game.Phase.PLAY and not game.mouse_locked and game.mouse_free==0,"web resume")
+	game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(game.phase==game.Phase.PAUSE and not game.sound.focused,"web pause and mute on focus loss")
+	game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(game.sound.focused,"web sound returns with focus")
+	game.web = false
+	key(KEY_R)
 
 func check_scoring():
 	game.start()

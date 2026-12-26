@@ -17,14 +17,23 @@ const TRACKS := [Rect2(940,277,260,6),Rect2(940,370,260,6)]
 
 var game
 var dragging := -1
-var regular := SystemFont.new()
-var bold := SystemFont.new()
+var regular: Font
+var bold: Font
+var enter_key := "↵"
 
 func _ready():
 	size = Vector2(1280,720)
-	regular.font_names = PackedStringArray(["Hiragino Maru Gothic ProN","Hiragino Sans"])
-	bold.font_names = PackedStringArray(["Hiragino Sans","Hiragino Kaku Gothic ProN"])
-	bold.font_weight = 800
+	if game.web:
+		# ブラウザはシステムフォント非対応、同梱フォントに「↵」なし
+		enter_key = "Enter"
+		regular = load("res://fonts/ZenMaruGothic-Medium.ttf")
+		bold = load("res://fonts/ZenMaruGothic-Black.ttf")
+	else:
+		regular = SystemFont.new()
+		regular.font_names = PackedStringArray(["Hiragino Maru Gothic ProN","Hiragino Sans"])
+		bold = SystemFont.new()
+		bold.font_names = PackedStringArray(["Hiragino Sans","Hiragino Kaku Gothic ProN"])
+		bold.font_weight = 800
 
 func label(at: Vector2, string: String, px: int, paint: Color, heavy := false, centered := false):
 	var font := bold if heavy else regular
@@ -67,7 +76,7 @@ func click(at: Vector2):
 				toggle_sound()
 			elif START.has_point(at):
 				game.start()
-			elif EXIT.has_point(at):
+			elif not game.web and EXIT.has_point(at):
 				game.request_exit()
 			elif game.phase!=game.Phase.TITLE and Rect2(102,540,346,55).has_point(at):
 				game.show_title()
@@ -130,8 +139,9 @@ func _draw():
 func cover():
 	panel(Rect2(53,80,444,570),Color("48281538"),46)
 	panel(Rect2(53,72,444,570),CREAM,46)
-	panel(EXIT,DARK,22)
-	label(Vector2(1210,54),"終了",16,CREAM,true,true)
+	if not game.web:
+		panel(EXIT,DARK,22)
+		label(Vector2(1210,54),"終了",16,CREAM,true,true)
 	sound_badge(SOUND)
 	paw(Vector2(125,140),17,RED,-0.24)
 	label(Vector2(159,145),"C A T   R U N A W A Y",19,TEAL,true)
@@ -143,7 +153,7 @@ func cover():
 		paw(Vector2(414,314),25,GOLD,0.34)
 		label(Vector2(275,390),"逃げた時間  1秒につき1点",21,INK,true,true)
 		label(Vector2(275,422),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,21,RED,true,true)
-		button(START,"あそぶ    ↵",true)
+		button(START,"あそぶ    "+enter_key,true)
 		label(Vector2(275,573),"W A S D   移動       Shift   走る",17,TEAL,true,true)
 		label(Vector2(275,604),"マウス・トラックパッドで見回す",16,INK,false,true)
 	else:
@@ -158,7 +168,7 @@ func cover():
 		label(Vector2(282,398),"%s   %d 点" % [caption,game.record.best],22,INK,true,true)
 		if game.record.write_failed:
 			label(Vector2(275,441),"記録を保存できませんでした",14,RED,false,true)
-		button(START,"もう一度    ↵",true)
+		button(START,"もう一度    "+enter_key,true)
 		label(Vector2(275,576),"タイトルに戻る",18,TEAL,true,true)
 
 func pause_menu():
@@ -168,7 +178,7 @@ func pause_menu():
 	label(Vector2(640,220),"視点の感度   %.1f  ×" % game.sensitivity,18,INK,true,true)
 	draw_line(Vector2(490,254),Vector2(790,254),TEAL,5,true)
 	draw_circle(Vector2(490+300*(game.sensitivity-0.3)/1.7,254),12,RED)
-	button(CONTINUE,"つづける    Esc",true)
+	button(CONTINUE,"つづける    "+("Enter" if game.web else "Esc"),true)
 	button(AGAIN,"やり直す    R")
 	button(BACK,"タイトルに戻る")
 	label(Vector2(640,563),"WASD  移動     Shift  走る     ← →  視点",16,TEAL,true,true)
@@ -262,7 +272,9 @@ func play():
 	# Round up so a distance outside the bonus radius never appears inside it.
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
-	if npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
+	if game.web and game.mouse_free>1:
+		hint("画面をクリックすると、マウスで見回せるよ")
+	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
 		hint("のぞいてくる！  今のうちに反対側へ" if npc.timer<1.5 else "視線を切って逃げよう！")
 	elif game.elapsed<6 and game.hiding==4:
 		hint("「おふろだよ〜」    W で前へ   ·   黄色い枠は猫の抜け穴")
