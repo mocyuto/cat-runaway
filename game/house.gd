@@ -18,6 +18,9 @@ const HIDES := [
 ]
 const HIDE_NAMES := ["ソファの下","テーブルの下","ベッドの下","机の下","ソファ裏","本棚の裏","カーテン裏","抜け穴","抜け穴","猫ハウス"]
 const LOW := [0,1,2,3,7,8,9]
+# 飼い主が箱でふさげる場所と、箱の高さ
+const BOXED := [0,1,2,3,7,8]
+const BOX_HEIGHT := 0.4
 # The owner has a clear approach from either side of each piece of furniture.
 const ENTRIES := [
 	[Vector2(-7.625,0.25),Vector2(-7.625,2.125),Vector2(-5.625,1.25),Vector2(-9.5,1.25)],
@@ -37,12 +40,18 @@ var solid: Array[Rect2] = []
 var occluders: Array[AABB] = []
 var grid := AStarGrid2D.new()
 var curtain: Node3D
+var boxes := {}
+var parcel: Node3D
+var plugged: Array[int] = []
 var art := preload("res://game/shapes.gd").new()
 
 
 func room_index(p: Vector2) -> int:
 	var column := 0 if p.x < -3 else (2 if p.x > 3 else 1)
 	return column + (0 if p.y<NORTH[column] else (6 if p.y>SOUTH[column] else 3))
+
+func center(index: int) -> Vector2:
+	return Vector2(index%3-1,floori(index/3.0)-1)*Vector2(6.5,5)
 
 func build():
 	preload("res://game/interior.gd").new().build(self, art)
@@ -66,6 +75,31 @@ func obstacle(center: Vector3, size: Vector3, blocks_floor := true):
 	if blocks_floor:
 		solid.append(Rect2(Vector2(center.x-size.x/2,center.z-size.z/2),Vector2(size.x,size.z)))
 
+func box_body(id: int) -> AABB:
+	var rect: Rect2 = HIDES[id]
+	return AABB(Vector3(rect.position.x,0,rect.position.y),Vector3(rect.size.x,BOX_HEIGHT,rect.size.y))
+
+func plug(id: int):
+	plugged.append(id)
+	solid.append(HIDES[id])
+	occluders.append(box_body(id))
+
+func clear_boxes():
+	for id in plugged:
+		solid.erase(HIDES[id])
+		occluders.erase(box_body(id))
+	plugged.clear()
+
+# 箱のすぐ脇にいた猫を、歩ける位置まで移動
+func push_out(p: Vector2) -> Vector2:
+	for id in plugged:
+		var rect: Rect2 = HIDES[id].grow(0.141)
+		if rect.has_point(p):
+			var gaps := [p.x-rect.position.x,p.y-rect.position.y,rect.end.x-p.x,rect.end.y-p.y]
+			var side := gaps.find(gaps.min())
+			p[side%2] = rect.position[side%2] if side<2 else rect.end[side%2]
+	return p
+
 func walk(from: Vector2, motion: Vector2) -> Vector2:
 	# Slide along walls. Each fixed step is smaller than the cat's radius.
 	for axis in 2:
@@ -83,11 +117,11 @@ func walk(from: Vector2, motion: Vector2) -> Vector2:
 	return from
 
 func hiding(p: Vector2, previous := -1) -> int:
-	if previous >= 0 and HIDES[previous].grow(0.10).has_point(p):
-		return previous
 	for i in HIDES.size():
 		if HIDES[i].has_point(p):
 			return i
+	if previous >= 0 and HIDES[previous].grow(0.10).has_point(p):
+		return previous
 	return -1
 
 func ray(origin: Vector3, end: Vector3, check_cloth := true) -> Vector3:
@@ -110,9 +144,27 @@ func clear(origin: Vector3, end: Vector3) -> bool:
 func cell_for(p: Vector2) -> Vector2i:
 	return Vector2i((p/STEP).round())
 
+# 壁の反対側を除いた、同じ部屋で一番近い歩けるマス
+func standing_cell(to: Vector2) -> Vector2i:
+	var around := cell_for(to)
+	var best := around
+	var nearest := INF
+	for x in range(around.x-12,around.x+13):
+		for y in range(around.y-12,around.y+13):
+			var cell := Vector2i(x,y)
+			var p := Vector2(cell)*STEP
+			var distance := p.distance_squared_to(to)
+			if distance<nearest and grid.is_in_boundsv(cell) and not grid.is_point_solid(cell) and room_index(p)==room_index(to):
+				best = cell
+				nearest = distance
+	return best
+
 func route(from: Vector2, to: Vector2) -> PackedVector2Array:
 	# Targets such as a cat under a table may lie outside the walking grid.
-	var path := grid.get_point_path(cell_for(from),cell_for(to),true)
+	var goal := cell_for(to)
+	if grid.is_point_solid(goal):
+		goal = standing_cell(to)
+	var path := grid.get_point_path(cell_for(from),goal,true)
 	if path.size() > 1:
 		path.remove_at(0)
 	return path

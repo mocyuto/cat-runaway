@@ -1,13 +1,16 @@
 extends RefCounted
 
-enum Mode { PATROL, SEARCH, CHASE, PEEK }
+enum Mode { PATROL, SEARCH, CHASE, PEEK, PLUG }
+# 猫が使った場所を突き止めた回数の上限と、箱でふさぐ秒数
+const PATIENCE := 3
+const PLUG_TIME := 2.5
 # Each room has inspection sites. Nonnegative values refer to furniture entrances.
 const SITES := [
 	[Vector2(-8.625,-5),Vector2(-5,-5.75)],
 	[1,7], [3,5], [0,4,9],
 	[Vector2(-1.875,0.5),Vector2(1.5,0.5)],
 	[2,8], [Vector2(-8.5,5.75),Vector2(-6.5,6.875)],
-	[Vector2(-2,7.125),Vector2(1,5)], [6,Vector2(6,4.5)]
+	[Vector2(-2,7.125),Vector2(1,5)], [6,Vector2(9.25,5)]
 ]
 # 経過秒ごとの巡回・追跡の速さ、発見までの秒数、走る音に気づく距離、歩きながら見回す左右の角度
 # 追跡は猫の走り（毎秒3.6m）未満
@@ -38,15 +41,21 @@ var path := PackedVector2Array()
 var inspect_id := -1
 var search_heading := Vector2.ZERO
 var visits := [0,0,0,0,0,0,0,0,0]
-var inspections := {}
-var remaining := [3,1,0,6,7,8,5,2,4]
+# 位置・家具・入口ごとの、巡回で調べた回数
+var checks := {}
+# 前回突き止めた後に猫が使った場所、突き止めた回数、今ののぞき込みで数えたか
+var used := {}
+var findings := {}
+var counted := false
+var checked_behind := false
 var patrol_room := -1
 var following_clue := false
 var circling := false
 
 func _init(house):
 	room = house
-	patrol()
+	# 最初は、猫のいるソファ裏が道中で見えない部屋へ
+	visit([0,1,4].pick_random())
 
 func adapt(elapsed: float):
 	while level+1<LEVELS.size() and elapsed>=LEVELS[level+1].at:
@@ -60,32 +69,52 @@ func order(next: Mode, point: Vector2, site := -1):
 	search_heading = forward
 	inspect_id = site
 
+# 出入口のある部屋で、その場所のすぐそば
+func beside(id: int, at: Vector2) -> bool:
+	return room.HIDES[id].grow(1.0).has_point(at) and room.ENTRIES[id].any(func(e): return room.room_index(e)==room.room_index(at))
+
 func hear(at: Vector2, radius: float):
-	if mode in [Mode.CHASE, Mode.PEEK] or at.distance_to(position)>radius:
+	if mode in [Mode.CHASE, Mode.PEEK, Mode.PLUG] or at.distance_to(position)>radius:
 		return
+	for id in room.BOXED:
+		if id in room.plugged or not beside(id,at):
+			continue
+		# のぞきに行く途中なら続行
+		if following_clue and inspect_id==id:
+			return
+		# 両側で続けて手がかりがあれば、通り抜けたとみて直行
+		if mode==Mode.SEARCH and beside(id,target) and room.box_body(id).grow(0.2).intersects_segment(point3(target,0.2),point3(at,0.2))!=null:
+			inspect_nearest(id,at)
+			return
 	if mode==Mode.SEARCH and target.distance_to(at)<0.35:
 		return
 	following_clue = true
 	order(Mode.SEARCH,at)
 
 func patrol():
+	# 訪れた回数が少ない部屋のうち、近い3部屋から無作為
+	var rooms := range(visits.size()).filter(func(r): return visits[r]==visits.min() and r!=patrol_room)
+	if not rooms.is_empty():
+		rooms.sort_custom(func(a,b): return position.distance_squared_to(room.center(a))<position.distance_squared_to(room.center(b)))
+		visit(rooms.slice(0,3).pick_random())
+	else:
+		visit(patrol_room)
+
+func visit(index: int):
 	following_clue = false
 	circling = false
-	if remaining.is_empty():
-		# The oldest rooms get priority. Change the route among similarly old rooms.
-		remaining = [3,1,0,6,7,8,5,2,4]
-		if visits[3]%2:
-			remaining = [1,3,6,0,8,7,2,5,4]
-	patrol_room = remaining.front()
-	var options: Array = SITES[patrol_room]
-	var site = options[visits[patrol_room]%options.size()]
+	patrol_room = index
+	var site = least_checked(SITES[index])
 	if site is Vector2:
 		order(Mode.PATROL,site)
 	else:
 		var entries: Array = room.ENTRIES[site]
-		var candidates := entries.filter(func(e): return room.room_index(e)==patrol_room)
-		var index: int = inspections.get(site,0)%candidates.size()
-		order(Mode.PATROL,candidates[index],site)
+		order(Mode.PATROL,least_checked(entries.filter(func(e): return room.room_index(e)==index)),site)
+
+# 調べた回数が最も少ない中から無作為
+func least_checked(options: Array):
+	var fewest: int = options.map(func(o): return checks.get(o,0)).min()
+	return options.filter(func(o): return checks.get(o,0)==fewest).pick_random()
 
 func point3(p: Vector2, height: float) -> Vector3:
 	return Vector3(p.x,height,p.y)
@@ -157,6 +186,10 @@ func investigate():
 			if room.room_index(entry)==room.room_index(target) and d<distance:
 				site = i
 				distance = d
+	# ソファ裏を調べても捕まえられなければ、次はソファの下
+	if site==4 and checked_behind and 0 not in room.plugged:
+		site = 0
+	checked_behind = site==4 and 0 not in room.plugged
 	if site>=0:
 		inspect_nearest(site,target)
 	else:
@@ -165,12 +198,13 @@ func investigate():
 func arrived():
 	if not following_clue:
 		visits[patrol_room] += 1
-		remaining.pop_front()
+		for key in [target,inspect_id]:
+			checks[key] = checks.get(key,0)+1
 	if inspect_id>=0:
-		inspections[inspect_id] = inspections.get(inspect_id,0)+1
 		search_heading = position.direction_to(room.HIDES[inspect_id].get_center())
-		if inspect_id in room.LOW:
+		if inspect_id in room.LOW and inspect_id not in room.plugged:
 			mode = Mode.PEEK
+			counted = false
 	else:
 		search_heading = forward
 	forward = search_heading
@@ -183,7 +217,8 @@ func search_step(dt: float):
 		forward = forward.slerp(toward,minf(1.0,dt*7))
 		look = clampf(forward.angle_to(face),-PI/3,PI/3)
 	elif not path.is_empty():
-		var rushing := following_clue and inspect_id>=0
+		# 本気になると、見失った場所や物音の場所へも急行
+		var rushing := following_clue and (inspect_id>=0 or level>0)
 		advance(dt,LEVELS[level].chase if rushing else LEVELS[level].walk)
 		look_around(dt,0.0 if rushing else LEVELS[level].look)
 	else:
@@ -199,19 +234,31 @@ func search_step(dt: float):
 		var duration := 3.0 if mode==Mode.SEARCH else 2.0
 		forward = search_heading.rotated(sin(timer*TAU/duration)*1.65)
 		if timer>=duration:
-			if mode==Mode.SEARCH:
+			if mode==Mode.SEARCH or (following_clue and inspect_id==4 and checked_behind):
 				investigate()
 			else:
 				patrol()
+
+func find_out():
+	counted = true
+	used.erase(inspect_id)
+	findings[inspect_id] = findings.get(inspect_id,0)+1
+	if findings[inspect_id]>=PATIENCE and inspect_id in room.BOXED:
+		mode = Mode.PLUG
+		timer = 0
 
 func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> bool:
 	moving = false
 	var witnessed: bool = visible and mode==Mode.CHASE and hide!=previous and hide in room.LOW
 	visible = sees(p,facing,hide)
 	alert = move_toward(alert,1.0 if visible else 0.0,dt/(LEVELS[level].notice if visible else 0.4))
+	if hide in room.BOXED:
+		used[hide] = true
+	if mode==Mode.PEEK and not counted and used.has(inspect_id) and (following_clue or (hide==inspect_id and visible and alert>=0.9999)):
+		find_out()
 	if visible:
 		last_seen = p
-		if alert>=0.9999 and (mode!=Mode.PEEK or hide!=inspect_id):
+		if alert>=0.9999 and mode!=Mode.PLUG and (mode!=Mode.PEEK or hide!=inspect_id):
 			if hide in room.LOW:
 				if inspect_id!=hide or mode!=Mode.PATROL:
 					inspect_nearest(hide,p)
@@ -253,9 +300,21 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 					inspect_nearest(inspect_id,last_seen,true)
 			elif timer>=1.5 and not visible:
 				forward = search_heading.rotated(0.48*sin((timer-1.5)*PI))
-	crouch = move_toward(crouch,1.0 if mode==Mode.PEEK else 0.0,dt/(1.5 if mode==Mode.PEEK else 0.35))
-	var attempting := visible and (mode==Mode.CHASE or (mode==Mode.PEEK and alert>=0.9999 and crouch>=0.98))
-	var hand := point3(position+forward*(0.65 if mode==Mode.PEEK else 0.35),0.23)
+		Mode.PLUG:
+			look_around(dt)
+			timer += dt
+			forward = position.direction_to(room.HIDES[inspect_id].get_center())
+			if timer>=PLUG_TIME:
+				var trapped: bool = room.HIDES[inspect_id].has_point(p)
+				room.plug(inspect_id)
+				patrol()
+				if trapped:
+					return true
+	var kneeling := mode in [Mode.PEEK,Mode.PLUG]
+	crouch = move_toward(crouch,1.0 if kneeling else 0.0,dt/(1.5 if kneeling else 0.35))
+	var attempting := visible and (mode==Mode.CHASE or (kneeling and alert>=0.9999 and crouch>=0.98))
+	# 足元の猫を手が通り越さない距離
+	var hand := point3(position+forward*minf(0.65 if kneeling else 0.35,position.distance_to(p)),0.23)
 	var body := point3(p,0.20)
 	if attempting and hand.distance_to(body)<=0.65 and room.clear(point3(position,0.23),hand) and room.clear(hand,body):
 		reach_time += dt

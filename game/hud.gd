@@ -225,10 +225,15 @@ func draw_map():
 	draw_rect(bounds,TEAL,false,3)
 	for rect in game.room.walls:
 		draw_rect(Rect2(center+rect.position*scale_m,rect.size*scale_m),TEAL)
+	for i in game.room.plugged:
+		var rect: Rect2 = game.House.HIDES[i]
+		draw_box(Rect2(center+rect.position*scale_m,rect.size*scale_m))
 	for i in game.House.ROOMS.size():
 		var p := center+Vector2((i%3-1)*104,(i/3-1)*83)
 		label(p+Vector2(0,5),game.House.ROOMS[i],13,INK,true,true)
 	for i in [7,8]:
+		if i in game.room.plugged:
+			continue
 		draw_circle(center+game.House.HIDES[i].get_center()*scale_m,6,GOLD)
 	var cat: Vector2 = center+game.pos*scale_m
 	draw_circle(cat,8,RED)
@@ -237,11 +242,19 @@ func draw_map():
 	label(Vector2(106,495),"現在地",15,INK,true)
 	draw_circle(Vector2(208,490),6,GOLD)
 	label(Vector2(226,495),"猫の抜け穴",15,INK,true)
+	draw_box(Rect2(319,483,16,14))
+	label(Vector2(343,495),"箱",15,INK,true)
+
+func draw_box(rect: Rect2):
+	draw_rect(rect,Color("dfae70"))
+	draw_rect(rect,Color("9a6230"),false,2)
 
 func play():
 	var npc = game.keeper
 	var alarm := float(npc.alert)
 	var pursuit: bool = npc.mode==npc.Mode.CHASE
+	var plugging: bool = npc.mode==npc.Mode.PLUG
+	var trapped: bool = plugging and game.House.HIDES[npc.inspect_id].has_point(game.pos)
 	var status: String = game.House.ROOMS[game.room.room_index(game.pos)]
 	if game.hiding>=0:
 		status = game.House.HIDE_NAMES[game.hiding]
@@ -251,13 +264,15 @@ func play():
 		status = "つかまる！"
 	elif pursuit:
 		status = "逃げて！"
+	elif plugging:
+		status = "ふさがれる！" if trapped else "箱でふさいでる"
 	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
 		status = "のぞいてくる！" if npc.timer<1.5 else "のぞいてる！"
 	elif alarm>0:
 		status = "見られてる"
 	elif npc.mode==npc.Mode.SEARCH:
 		status = "探してる"
-	panel(Rect2(26,24,247,63),RED if pursuit or npc.reach_time>0 else DARK,32)
+	panel(Rect2(26,24,247,63),RED if pursuit or trapped or npc.reach_time>0 else DARK,32)
 	var eye := Vector2(67,54)
 	var points := PackedVector2Array()
 	for i in 33:
@@ -287,11 +302,18 @@ func play():
 	# Round up so a distance outside the bonus radius never appears inside it.
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
+	draw_stamina()
 	draw_level_up()
-	if game.web and game.mouse_free>1:
+	if trapped:
+		hint("箱でふさがれる！  早く外へ出て！")
+	elif plugging:
+		hint("%sが箱でふさがれる！  別の場所へ逃げよう" % game.House.HIDE_NAMES[npc.inspect_id])
+	elif game.web and game.mouse_free>1:
 		hint("画面をクリックすると、マウスで見回せるよ")
 	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
 		hint("のぞいてくる！  今のうちに反対側へ" if npc.timer<1.5 else "視線を切って逃げよう！")
+	elif game.tired and game.hiding<0:
+		hint("息切れして走れない！  隠れると早く回復するよ")
 	elif game.elapsed<6 and game.hiding==4:
 		hint("「おふろだよ〜」    W で前へ   ·   黄色い枠は猫の抜け穴")
 	elif game.hiding>=0:
@@ -308,6 +330,15 @@ func draw_score():
 	panel(Rect2(611,30,72,42),RED if bonus else TEAL,21)
 	label(Vector2(647,59),"×2" if bonus else "×1",23,CREAM,true,true)
 	label(Vector2(765,59),game.Record.format(game.tenths()),23,INK,true,true)
+
+func draw_stamina():
+	if game.stamina>=1:
+		return
+	panel(Rect2(26,95,247,36),RED if game.tired else DARK,18)
+	label(Vector2(46,119),"息切れ…" if game.tired else "体力",16,CREAM,true)
+	panel(Rect2(122,108,130,10),Color("fff6df40"),5)
+	# 角丸が崩れない最小幅
+	panel(Rect2(122,108,maxf(10,130*game.stamina),10),CREAM if game.tired else GOLD,5)
 
 func draw_level_up():
 	var level: int = game.keeper.level

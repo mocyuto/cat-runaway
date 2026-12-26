@@ -23,6 +23,11 @@ func build(house, shapes):
 	bedroom()
 	window_seat()
 	furnish()
+	for id in room.BOXED:
+		var rect: Rect2 = room.HIDES[id].grow(-0.05 if id in [7,8] else -0.2)
+		room.boxes[id] = cartons(rect)
+	room.parcel = cartons(Rect2(-0.25,-0.2,0.5,0.4))
+	room.parcel.scale = Vector3.ONE*0.75
 
 func box(at: Vector3, size: Vector3, paint: String, edge := 0.0, solid := false):
 	if solid:
@@ -140,6 +145,24 @@ func window(x: float):
 		for k in 4:
 			box(Vector3(x+side*(1.3+0.15*k),1.97,-7.2+0.075*(k%2)),Vector3(0.18,2.54,0.12),["f6b26a","ffd18a"][k%2],0.055)
 
+func cartons(rect: Rect2) -> Node3D:
+	var center := rect.get_center()
+	var group = art.group(room,Vector3(center.x,0,center.y))
+	var along := 0 if rect.size.x>rect.size.y else 1
+	var count := maxi(1,roundi(rect.size[along]/0.8))
+	for i in count:
+		var size := Vector3(rect.size.x,room.BOX_HEIGHT,rect.size.y)
+		var at := Vector3(0,size.y/2,0)
+		size[along*2] = rect.size[along]/count
+		at[along*2] = (i-(count-1)/2.0)*size[along*2]
+		size[along*2] -= 0.03
+		art.box(group,at,size,"d9a263",0.02)
+		var tape := size+Vector3.ONE*0.008
+		tape[along*2] = 0.09
+		art.box(group,at,tape,"f6e2b8")
+	group.hide()
+	return group
+
 func legs(rect: Rect2, h: float):
 	for x in [rect.position.x+0.12,rect.end.x-0.12]:
 		for z in [rect.position.y+0.12,rect.end.y-0.12]:
@@ -192,7 +215,7 @@ func window_seat():
 		box(center+Vector3(side*0.62,0.46,0),Vector3(0.17,0.92,1.16),GOLD,0.04,true)
 		var roof = art.box(seat,Vector3(side*0.37,1.09,0),Vector3(1.05,0.18,1.3),"ffae20",0.06)
 		roof.rotation.z = -side*0.55
-	box(center+Vector3(0,0.55,-0.52),Vector3(1.2,1.1,0.13),"ba6233",0.02,true)
+	box(center+Vector3(0,0.49,-0.48),Vector3(1.2,0.98,0.21),"ba6233",0.02,true)
 	box(center+Vector3(0,0.9,0),Vector3(1.26,0.22,1.18),GOLD,0.03)
 	room.obstacle(center+Vector3(0,1.05,0),Vector3(1.26,0.52,1.18),false)
 	art.ball(seat,Vector3(0,0.04,0),Vector3(1.2,0.08,1.19),WHITE)
@@ -246,7 +269,7 @@ func furnish():
 	for h in [0.76,1.71]:
 		box(Vector3(-9.7,h,-6.18),Vector3(0.07,0.48,0.09),WHITE,0.035)
 	plant(Vector3(-9.44,0,-3.71),1.26)
-	plant(Vector3(-2.56,0,-6.92),1.1)
+	plant(Vector3(-2.56,0,-6.94),1.1)
 	cabinet(Vector3(1.74,0,-7.03),1.8,0.71,1.04,ROSE)
 	plant(Vector3(2.24,1.08,-7.04),0.64)
 	# Study. A narrow strip behind the freestanding bookshelf opens at both ends.
@@ -259,19 +282,19 @@ func furnish():
 	box(Vector3(7,1.29,-5.236),Vector3(1.03,0.56,0.02),"4a8994")
 	plant(Vector3(7.78,0.87,-4.91),0.51)
 	rug(Vector3(4.48,0,-5.82),2.4,2.72,"699ea8")
-	plant(Vector3(3.6,0,-6.84),1.34)
+	plant(Vector3(3.6,0,-6.88),1.34)
 	# Living room and central corridor. The two short returns form a recess.
 	rug(Vector3(-5.5,0,-0.84),3.61,2.76,"48a69e")
-	plant(Vector3(-9.55,0,-2.46),0.99)
+	plant(Vector3(-9.55,0,-2.5),0.99)
 	for i in 3:
 		art.ball(room,Vector3(-5.81+0.25*i,0.14,-1.6+sin(i)*0.27),Vector3.ONE*0.26,BOOKS[i+1])
-	for x in [-2.51,-1.31]:
+	for x in [-2.53,-1.31]:
 		box(Vector3(x,1.42,1.37),Vector3(0.19,2.84,0.96),"a9d3bf",0.013,true)
 	rug(Vector3(-1.88,0,1.26),0.9,0.82,ROSE)
 	plant(Vector3(1.67,0,-1.41),1.07)
 	rug(Vector3(4.9,0,0.3),2.9,3.84,"7699c0")
-	cabinet(Vector3(8.29,0,-2.1),2.21,0.52,0.86,"7995bc")
-	plant(Vector3(9.03,0.9,-2.03),0.62)
+	cabinet(Vector3(8.64,0,-2.1),2.21,0.52,0.86,"7995bc")
+	plant(Vector3(9.38,0.9,-2.03),0.62)
 	# Laundry room with tiled floor, washer and two baskets.
 	box(Vector3(-6.56,0.001,5.03),Vector3(6.85,0.007,4.79),"bfe2dd")
 	for i in 11:

@@ -4,6 +4,11 @@ const Owner := preload("res://game/owner.gd")
 const House := preload("res://game/house.gd")
 const Record := preload("res://game/record.gd")
 const BONUS_RADIUS := 5.0
+# 走り続けられる秒数、空から満タンまでの回復秒数、再び走れる体力の割合
+const RUN_TIME := 8.0
+const REST_TIME := 6.0
+const HIDDEN_REST_TIME := 3.0
+const RECOVERED := 0.6
 enum Phase { TITLE, PLAY, PAUSE, LOST }
 var record := Record.new()
 
@@ -41,6 +46,8 @@ var sensitivity := 1.0:
 var stride := 0.0
 var walking := false
 var running := false
+var stamina := 1.0
+var tired := false
 var swish := 0.0
 var arm_length := 0.0
 var noise := 0.0
@@ -80,7 +87,9 @@ func set_phase(next: Phase):
 
 func show_title():
 	set_phase(Phase.TITLE)
+	room.clear_boxes()
 	keeper = Owner.new(room)
+	draw_boxes()
 	actors.person.visible = false
 	actors.cat.visible = true
 	actors.cat.position = Vector3(-1.83,0.013,-5.63)
@@ -96,6 +105,7 @@ func show_title():
 
 func start():
 	sound.reset_chase()
+	room.clear_boxes()
 	keeper = Owner.new(room)
 	pos = House.START
 	facing = Vector2.RIGHT
@@ -112,6 +122,8 @@ func start():
 	result_time = 0
 	walking = false
 	running = false
+	stamina = 1.0
+	tired = false
 	actors.towel.rotation.x = 0
 	actors.person.visible = true
 	set_phase(Phase.PLAY)
@@ -219,7 +231,7 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 	noise = maxf(0,noise-dt)
 	var old := pos
 	var previous := hiding
-	running = sprint and hiding not in House.LOW and direction.length()>0
+	running = sprint and not tired and hiding not in House.LOW and direction.length()>0
 	var speed := 1.0 if hiding in House.LOW else (3.6 if running else 1.4)
 	pos = room.walk(pos,direction*dt*speed)
 	# The player can turn away from a close encounter, but cannot run through feet.
@@ -227,6 +239,11 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		pos = old
 	walking = pos.distance_squared_to(old)>0.000001
 	hiding = room.hiding(pos,previous)
+	if running and walking:
+		stamina = maxf(0,stamina-dt/RUN_TIME)
+	else:
+		stamina = minf(1,stamina+dt/(HIDDEN_REST_TIME if hiding>=0 else REST_TIME))
+	tired = stamina<=0 or (tired and stamina<RECOVERED)
 	if walking:
 		facing = facing.slerp(direction,minf(1.0,dt*14))
 		var last := floori(stride/PI)
@@ -244,8 +261,9 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		keeper.hear(pos,3)
 	var before := keeper.position
 	var old_step := floori(keeper.stride/PI)
-	var peeking := keeper.mode==Owner.Mode.PEEK
+	var last_mode := keeper.mode
 	var caught := keeper.tick(dt,pos,facing,hiding,previous)
+	pos = room.push_out(pos)
 	if hiding not in House.LOW and keeper.position.distance_to(pos)<0.39 and keeper.position.distance_to(pos)<before.distance_to(pos):
 		keeper.position = before
 		keeper.moving = false
@@ -261,10 +279,22 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		var step := floori(keeper.stride/PI)
 		if keeper.moving and old_step!=step:
 			sound.play_step(step)
-		if not peeking and keeper.mode==Owner.Mode.PEEK:
+		if keeper.mode!=last_mode and keeper.mode in [Owner.Mode.PEEK,Owner.Mode.PLUG]:
 			sound.play_peek()
 
+func draw_boxes():
+	for id in room.boxes:
+		room.boxes[id].visible = id in room.plugged
+	# ふさぎ終わるまでは、飼い主が手前の箱を1つ押し込む動き
+	var parcel: Node3D = room.parcel
+	parcel.visible = keeper.mode==Owner.Mode.PLUG
+	if parcel.visible:
+		var at := keeper.position+keeper.forward*lerpf(0.45,0.75,smoothstep(0.0,1.0,keeper.timer/Owner.PLUG_TIME))
+		parcel.position = Vector3(at.x,0,at.y)
+		parcel.rotation.y = -Vector2.UP.angle_to(keeper.forward)
+
 func display_play(dt: float):
+	draw_boxes()
 	actors.cat.position = Vector3(pos.x,0,pos.y)
 	actors.cat.rotation.y = -Vector2.UP.angle_to(facing)
 	actors.animate_cat(clock,stride,walking)
