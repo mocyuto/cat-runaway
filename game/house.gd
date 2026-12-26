@@ -50,6 +50,9 @@ func room_index(p: Vector2) -> int:
 	var column := 0 if p.x < -3 else (2 if p.x > 3 else 1)
 	return column + (0 if p.y<NORTH[column] else (6 if p.y>SOUTH[column] else 3))
 
+func center(index: int) -> Vector2:
+	return Vector2(index%3-1,floori(index/3.0)-1)*Vector2(6.5,5)
+
 func build():
 	preload("res://game/interior.gd").new().build(self, art)
 	grid.region = Rect2i(-80,-60,161,121)

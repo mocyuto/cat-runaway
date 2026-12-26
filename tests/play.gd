@@ -29,6 +29,7 @@ func key(code: Key):
 	game._input(event)
 
 func test():
+	seed(26)
 	DirAccess.make_dir_recursive_absolute("res://.tools")
 	game = load("res://main.tscn").instantiate()
 	var file := "res://.tools/test-%s.dat" % Time.get_ticks_usec()
@@ -55,6 +56,7 @@ func test():
 	check_scoring()
 	check_share()
 	check_routes()
+	check_openings()
 	check_patrol(0)
 	check_patrol(game.Owner.LEVELS.size()-1)
 	check_levels()
@@ -100,6 +102,8 @@ func check_web():
 
 func check_scoring():
 	game.start()
+	game.keeper.mode = game.keeper.Mode.SEARCH
+	game.keeper.path.clear()
 	wait_seconds(1.0)
 	check(game.hiding==4 and game.score()==2,"hidden in range earns two points per second")
 	game.start()
@@ -179,6 +183,40 @@ func check_routes():
 			p = house.walk(p,delta)
 		check(p.distance_to(pair[1])<0.001,"crawl through "+str(pair[0]))
 
+func check_openings():
+	var openings := {}
+	var found := false
+	for i in 30:
+		game.start()
+		openings[game.keeper.target] = true
+		wait_seconds(6)
+		found = found or game.keeper.alert>0
+	check(openings.size()>=5,"first destination changes between plays")
+	check(not found,"opening patrol does not run into a cat at the start")
+	game.start()
+	# 訪問回数と現在地を変えて、次の部屋の選び方を確認
+	var house = game.room
+	var npc = game.Owner.new(house)
+	var near := true
+	var fresh := true
+	for i in 300:
+		var last := randi()%9
+		npc.position = house.center(randi()%9)
+		npc.patrol_room = last
+		for r in 9:
+			npc.visits[r] = randi()%2
+		var waiting := range(9).filter(func(r): return npc.visits[r]==npc.visits.min() and r!=last)
+		if waiting.is_empty():
+			continue
+		npc.patrol()
+		var chosen: float = npc.position.distance_to(house.center(npc.patrol_room))
+		near = near and waiting.filter(func(r): return npc.position.distance_to(house.center(r))<chosen-0.01).size()<3
+		fresh = fresh and npc.patrol_room in waiting
+	check(near,"next room is one of the three nearest")
+	check(fresh,"next room is unvisited and not the last one")
+	npc.checks = {0:2,4:1}
+	check(range(50).all(func(_i): return npc.least_checked([0,4,9])==9),"least checked place comes first")
+
 func check_patrol(level: int):
 	var npc = game.Owner.new(game.room)
 	npc.level = level
@@ -186,7 +224,8 @@ func check_patrol(level: int):
 	var longest := 0
 	var peeks := {}
 	var last_mode = npc.mode
-	for i in 36000:
+	var even := true
+	for i in 72000:
 		npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
 		still = 0 if npc.moving else still+1
 		longest = maxi(still,longest)
@@ -195,8 +234,15 @@ func check_patrol(level: int):
 				peeks[npc.inspect_id] = {}
 			peeks[npc.inspect_id][npc.position] = true
 		last_mode = npc.mode
-	print("600 seconds visits ",npc.visits," sites ",npc.inspections," longest stop ",longest*STEP)
-	check(npc.visits.min()>=2 and longest<5*60,"patrol all rooms without stalling at level %d" % level)
+		even = even and npc.visits.max()-npc.visits.min()<=1
+	print("1200 seconds visits ",npc.visits," longest stop ",longest*STEP)
+	check(even,"visit every room before returning at level %d" % level)
+	var balanced := true
+	for options in npc.SITES+game.room.ENTRIES.slice(0,4):
+		var counts: Array = options.map(func(o): return npc.checks.get(o,0))
+		balanced = balanced and counts.max()>=1 and counts.max()-counts.min()<=1
+	check(balanced,"check every place and entrance evenly at level %d" % level)
+	check(npc.visits.min()>=4 and longest<5*60,"patrol all rooms without stalling at level %d" % level)
 	for i in [0,1,2,3]:
 		check(peeks.get(i,{}).size()>=2,"peek from alternate sides %d at level %d" % [i,level])
 	var guard = game.Owner.new(game.room)
@@ -622,8 +668,11 @@ func check_sight():
 	check(npc.mode==npc.Mode.SEARCH,"investigate footfalls")
 
 func check_gameplay(file: String):
+	# これまでのテストの記録を破棄
+	DirAccess.remove_absolute(file)
+	game.record = game.Record.new(file)
 	game.start()
-	wait_seconds(100)
+	wait_seconds(300)
 	print("stationary behind sofa ",game.elapsed, " ", game.keeper.mode)
 	check(game.phase==game.Phase.LOST,"cannot stay behind sofa forever")
 	var score := int(game.score())
@@ -635,7 +684,7 @@ func check_gameplay(file: String):
 	check(game.elapsed==0 and game.keeper.visits.max()==0 and not game.record.updated,"retry resets patrol")
 	game.pos = Vector2(0,-4.75)
 	game.hiding = 1
-	wait_seconds(80)
+	wait_seconds(300)
 	check(game.phase==game.Phase.LOST,"unwitnessed table discovery and capture")
 	check(game.Record.new(file).best==maxi(score,game.score()),"best score retained")
 	game.start()

@@ -41,20 +41,21 @@ var path := PackedVector2Array()
 var inspect_id := -1
 var search_heading := Vector2.ZERO
 var visits := [0,0,0,0,0,0,0,0,0]
-var inspections := {}
+# 位置・家具・入口ごとの、巡回で調べた回数
+var checks := {}
 # 前回突き止めた後に猫が使った場所、突き止めた回数、今ののぞき込みで数えたか
 var used := {}
 var findings := {}
 var counted := false
 var checked_behind := false
-var remaining := [3,1,0,6,7,8,5,2,4]
 var patrol_room := -1
 var following_clue := false
 var circling := false
 
 func _init(house):
 	room = house
-	patrol()
+	# 最初は、猫のいるソファ裏が道中で見えない部屋へ
+	visit([0,1,4].pick_random())
 
 func adapt(elapsed: float):
 	while level+1<LEVELS.size() and elapsed>=LEVELS[level+1].at:
@@ -91,23 +92,29 @@ func hear(at: Vector2, radius: float):
 	order(Mode.SEARCH,at)
 
 func patrol():
+	# 訪れた回数が少ない部屋のうち、近い3部屋から無作為
+	var rooms := range(visits.size()).filter(func(r): return visits[r]==visits.min() and r!=patrol_room)
+	if not rooms.is_empty():
+		rooms.sort_custom(func(a,b): return position.distance_squared_to(room.center(a))<position.distance_squared_to(room.center(b)))
+		visit(rooms.slice(0,3).pick_random())
+	else:
+		visit(patrol_room)
+
+func visit(index: int):
 	following_clue = false
 	circling = false
-	if remaining.is_empty():
-		# The oldest rooms get priority. Change the route among similarly old rooms.
-		remaining = [3,1,0,6,7,8,5,2,4]
-		if visits[3]%2:
-			remaining = [1,3,6,0,8,7,2,5,4]
-	patrol_room = remaining.front()
-	var options: Array = SITES[patrol_room]
-	var site = options[visits[patrol_room]%options.size()]
+	patrol_room = index
+	var site = least_checked(SITES[index])
 	if site is Vector2:
 		order(Mode.PATROL,site)
 	else:
 		var entries: Array = room.ENTRIES[site]
-		var candidates := entries.filter(func(e): return room.room_index(e)==patrol_room)
-		var index: int = inspections.get(site,0)%candidates.size()
-		order(Mode.PATROL,candidates[index],site)
+		order(Mode.PATROL,least_checked(entries.filter(func(e): return room.room_index(e)==index)),site)
+
+# 調べた回数が最も少ない中から無作為
+func least_checked(options: Array):
+	var fewest: int = options.map(func(o): return checks.get(o,0)).min()
+	return options.filter(func(o): return checks.get(o,0)==fewest).pick_random()
 
 func point3(p: Vector2, height: float) -> Vector3:
 	return Vector3(p.x,height,p.y)
@@ -191,9 +198,9 @@ func investigate():
 func arrived():
 	if not following_clue:
 		visits[patrol_room] += 1
-		remaining.pop_front()
+		for key in [target,inspect_id]:
+			checks[key] = checks.get(key,0)+1
 	if inspect_id>=0:
-		inspections[inspect_id] = inspections.get(inspect_id,0)+1
 		search_heading = position.direction_to(room.HIDES[inspect_id].get_center())
 		if inspect_id in room.LOW and inspect_id not in room.plugged:
 			mode = Mode.PEEK
