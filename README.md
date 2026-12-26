@@ -39,7 +39,9 @@ godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 
 ## ブラウザ版
 
-キーボードのあるパソコンのブラウザで遊べます。次のコマンドを実行し、<http://localhost:8060> を開きます。`index.html` を直接開いても動きません。
+キーボードのあるパソコンのブラウザで <https://yutosuzuki.com/games/cat-runaway/> を開くと遊べます。mainにマージすると自動で公開されます。
+
+ローカルで動かす場合は次のコマンドを実行し、<http://localhost:8060> を開きます。`index.html` を直接開いても動きません。
 
 ```sh
 mkdir -p dist/web

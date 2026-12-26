@@ -1,0 +1,64 @@
+name: ブラウザ版のデプロイ
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-web
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Godot 4.8 と書き出しテンプレートを検証して展開
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "${base}_linux.x86_64.zip" -o editor.zip
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "${base}_export_templates.tpz" -o templates.tpz
+          sha256sum -c - <<'SUMS'
+          df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  editor.zip
+          b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz
+          SUMS
+          unzip -q editor.zip
+          touch _sc_
+          mkdir -p editor_data/export_templates/4.8.stable
+          unzip -p templates.tpz templates/web_nothreads_release.zip > editor_data/export_templates/4.8.stable/web_nothreads_release.zip
+          echo "GODOT=$PWD/Godot_v4.8-stable_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: ブラウザ版を書き出す
+        shell: bash
+        run: |
+          mkdir -p dist/web
+          "$GODOT" --headless --import 2>&1 | tee "$RUNNER_TEMP/build.log"
+          "$GODOT" --headless --export-release Web dist/web/index.html 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+          # Godotはエラー時も終了コード0の場合あり
+          if grep -Eq '^(SCRIPT )?ERROR:' "$RUNNER_TEMP/build.log"; then exit 1; fi
+          for file in index.html index.js index.wasm index.pck; do test -s "dist/web/$file"; done
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-deploy
+          aws-region: ap-northeast-1
+
+      # ファイル名が固定のため、ブラウザに毎回更新を確認させる指定
+      - name: S3 にデプロイ
+        run: aws s3 sync dist/web/ s3://yutosuzuki.com/games/cat-runaway/ --delete --cache-control no-cache
+
+      - name: CloudFront のキャッシュを削除
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/games/cat-runaway/*"
