@@ -38,6 +38,19 @@ jobs:
           unzip -p templates.tpz templates/web_nothreads_release.zip > editor_data/export_templates/4.8.stable/web_nothreads_release.zip
           echo "GODOT=$PWD/Godot_v4.8-stable_linux.x86_64" >> "$GITHUB_ENV"
 
+      # 全文字入りだと2書体で約5MB
+      - name: フォントをゲームで使う文字だけに絞る
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo 'fonttools==4.69.1 --hash=sha256:20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835' > "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/requirements.txt"
+          cat game/*.gd > "$RUNNER_TEMP/chars.txt"
+          for font in fonts/*.ttf; do
+            "$RUNNER_TEMP/venv/bin/pyftsubset" "$font" --unicodes=U+0020-007E \
+              --text-file="$RUNNER_TEMP/chars.txt" --output-file="$RUNNER_TEMP/subset.ttf"
+            mv "$RUNNER_TEMP/subset.ttf" "$font"
+          done
+
       - name: ブラウザ版を書き出す
         shell: bash
         run: |
