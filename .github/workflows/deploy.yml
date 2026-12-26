@@ -55,7 +55,13 @@ jobs:
 
       # ファイル名が固定のため、ブラウザに毎回更新を確認させる指定
       - name: S3 にデプロイ
-        run: aws s3 sync dist/web/ s3://yutosuzuki.com/games/cat-runaway/ --delete --cache-control no-cache
+        run: |
+          dest=s3://yutosuzuki.com/games/cat-runaway
+          # CloudFrontの自動圧縮は10MBまでのため、wasmは事前に圧縮
+          brotli dist/web/index.wasm -o "$RUNNER_TEMP/index.wasm.br"
+          aws s3 cp "$RUNNER_TEMP/index.wasm.br" "$dest/index.wasm" \
+            --content-type application/wasm --content-encoding br --cache-control no-cache
+          aws s3 sync dist/web/ "$dest/" --delete --exclude index.wasm --cache-control no-cache
 
       - name: CloudFront のキャッシュを削除
         run: |
