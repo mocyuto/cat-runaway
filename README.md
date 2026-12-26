@@ -35,7 +35,7 @@ mkdir -p dist
 godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 ```
 
-画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。9場面のPNGを `.tools/` に保存します。
+画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。10場面のPNGを `.tools/` に保存します。
 
 ## ブラウザ版
 
