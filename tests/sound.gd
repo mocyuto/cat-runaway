@@ -15,8 +15,18 @@ func check(condition: bool, name: String):
 	else:
 		print("PASS ",name)
 
+func mixed() -> int:
+	return capture.get_pushed_frames()+capture.get_discarded_frames()
+
+func listen(seconds: float):
+	# Mixed audio time, not wall time. Mixing falls behind on a busy CI machine.
+	var target := mixed()+ceili(seconds*AudioServer.get_mix_rate())
+	var deadline := Time.get_ticks_msec()+30000
+	while mixed()<target and Time.get_ticks_msec()<deadline:
+		await process_frame
+
 func peak() -> Vector2:
-	await create_timer(0.34).timeout
+	await listen(0.34)
 	var value := Vector2.ZERO
 	var frames := capture.get_frames_available()
 	for frame in capture.get_buffer(frames):
@@ -45,13 +55,13 @@ func check_chase():
 	check(owner.alert>0 and not sound.chasing and not sound.chase_music.playing,"no chase music before detection")
 	for i in 8:
 		game.simulate(1.0/60,Vector2.ZERO,false)
-	await create_timer(0.35).timeout
+	await listen(0.35)
 	capture.clear_buffer()
 	var level := await peak()
 	check(owner.mode==owner.Mode.CHASE and sound.music.stream_paused and
 		sound.chase_music.stream.loop and sound.chase_music.playing and level.length()>0.001,"detection switches to audible chase loop")
 	sound.toggle_mute()
-	await create_timer(0.15).timeout
+	await listen(0.15)
 	capture.clear_buffer()
 	level = await peak()
 	check(level.length()<0.0001,"mute during chase")
@@ -80,7 +90,7 @@ func check_chase():
 	owner.position = Vector2(-7.6,-1)
 	owner.forward = Vector2.DOWN
 	game.simulate(1.0/60,Vector2.ZERO,false)
-	await create_timer(0.95).timeout
+	await listen(0.95)
 	capture.clear_buffer()
 	level = await peak()
 	check(not sound.chase_music.playing and not sound.music.stream_paused and level.length()>0.001,"normal music returns during search")
@@ -116,7 +126,7 @@ func check_voice():
 		game.simulate(1.0/60,Vector2.ZERO,false)
 	var level := await peak()
 	check(level.length()>0.01 and sound.voice.playing and sound.voice.stream==sound.FOUND,"audible found line on detection")
-	await create_timer(0.95).timeout
+	await listen(0.95)
 	game.simulate(1.0/60,Vector2.ZERO,false)
 	check(not sound.voice.playing and sound.spotted,"found line plays once")
 	owner.position = Vector2(-7.6,-1)
@@ -135,7 +145,7 @@ func check_voice():
 		game.simulate(1.0/60,Vector2.ZERO,false)
 	check(sound.found_pending and sound.voice.stream==sound.LOST_CAT,"rediscovery waits until the question finishes")
 	game.set_phase(game.Phase.LOST)
-	await create_timer(1.5).timeout
+	await listen(1.5)
 	check(sound.voice.playing and sound.voice.stream==sound.FOUND and sound.meow_pending,"rapid rediscovery still speaks before capture reply")
 	sound.toggle_mute()
 	check(not sound.voice.playing and not sound.found_pending and not sound.meow_pending,"mute clears dialogue queue")
@@ -151,11 +161,11 @@ func check_voice():
 	owner.crouch = 1.0
 	for i in 50:
 		game.simulate(1.0/60,Vector2.ZERO,false)
-	await create_timer(0.1).timeout
+	await listen(0.1)
 	check(sound.voice.playing and sound.voice.stream==sound.FOUND,"owner speaks when spotting cat under table")
 	game.set_phase(game.Phase.LOST)
 	check(sound.meow_pending and not sound.meow.playing,"quick catch waits for last syllable")
-	await create_timer(1.2).timeout
+	await listen(1.2)
 	check(sound.meow.playing and not sound.voice.playing,"cat replies after found line")
 	game.start()
 	check(not sound.spotted and not sound.meow_pending and not sound.meow.playing,"retry clears dialogue state")
@@ -179,7 +189,7 @@ func run():
 	game.hud.click(Vector2(1070,280))
 	game.hud.drag(Vector2(870,280))
 	game.hud.end_drag(true)
-	await create_timer(0.15).timeout
+	await listen(0.15)
 	capture.clear_buffer()
 	level = await peak()
 	check(level.length()<0.0001,"music off")
@@ -233,7 +243,7 @@ func run():
 	level = await peak()
 	check(level.length()>0.01,"meow on capture")
 	game.start()
-	await create_timer(0.25).timeout
+	await listen(0.25)
 	capture.clear_buffer()
 	level = await peak()
 	check(level.length()<0.0001,"no lingering sounds on retry")
