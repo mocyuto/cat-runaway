@@ -4,6 +4,11 @@ const Owner := preload("res://game/owner.gd")
 const House := preload("res://game/house.gd")
 const Record := preload("res://game/record.gd")
 const BONUS_RADIUS := 5.0
+# 走り続けられる秒数、空から満タンまでの回復秒数、再び走れる体力の割合
+const RUN_TIME := 8.0
+const REST_TIME := 6.0
+const HIDDEN_REST_TIME := 3.0
+const RECOVERED := 0.6
 enum Phase { TITLE, PLAY, PAUSE, LOST }
 var record := Record.new()
 
@@ -41,6 +46,8 @@ var sensitivity := 1.0:
 var stride := 0.0
 var walking := false
 var running := false
+var stamina := 1.0
+var tired := false
 var swish := 0.0
 var arm_length := 0.0
 var noise := 0.0
@@ -112,6 +119,8 @@ func start():
 	result_time = 0
 	walking = false
 	running = false
+	stamina = 1.0
+	tired = false
 	actors.towel.rotation.x = 0
 	actors.person.visible = true
 	set_phase(Phase.PLAY)
@@ -219,7 +228,7 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 	noise = maxf(0,noise-dt)
 	var old := pos
 	var previous := hiding
-	running = sprint and hiding not in House.LOW and direction.length()>0
+	running = sprint and not tired and hiding not in House.LOW and direction.length()>0
 	var speed := 1.0 if hiding in House.LOW else (3.6 if running else 1.4)
 	pos = room.walk(pos,direction*dt*speed)
 	# The player can turn away from a close encounter, but cannot run through feet.
@@ -227,6 +236,11 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		pos = old
 	walking = pos.distance_squared_to(old)>0.000001
 	hiding = room.hiding(pos,previous)
+	if running and walking:
+		stamina = maxf(0,stamina-dt/RUN_TIME)
+	else:
+		stamina = minf(1,stamina+dt/(HIDDEN_REST_TIME if hiding>=0 else REST_TIME))
+	tired = stamina<=0 or (tired and stamina<RECOVERED)
 	if walking:
 		facing = facing.slerp(direction,minf(1.0,dt*14))
 		var last := floori(stride/PI)

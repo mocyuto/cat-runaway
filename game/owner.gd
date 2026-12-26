@@ -183,7 +183,8 @@ func search_step(dt: float):
 		forward = forward.slerp(toward,minf(1.0,dt*7))
 		look = clampf(forward.angle_to(face),-PI/3,PI/3)
 	elif not path.is_empty():
-		var rushing := following_clue and inspect_id>=0
+		# 本気になると、見失った場所や物音の場所へも急行
+		var rushing := following_clue and (inspect_id>=0 or level>0)
 		advance(dt,LEVELS[level].chase if rushing else LEVELS[level].walk)
 		look_around(dt,0.0 if rushing else LEVELS[level].look)
 	else:

@@ -46,7 +46,13 @@ func run():
 	game.keeper.adapt(game.elapsed)
 	game.keeper.look = deg_to_rad(60)
 	game.display_play(0)
+	game.stamina = 0.55
 	await snap("level-up")
+	game.stamina = 0.3
+	game.tired = true
+	await snap("tired")
+	game.stamina = 1
+	game.tired = false
 	game.keeper.look = 0
 	game.elapsed = 72.4
 	game.keeper.level = 1

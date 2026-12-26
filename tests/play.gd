@@ -59,6 +59,8 @@ func test():
 	check_patrol(game.Owner.LEVELS.size()-1)
 	check_levels()
 	check_look()
+	check_stamina()
+	check_hurry()
 	check_sight()
 	check_gameplay(file)
 	game.sound.stop_all()
@@ -270,6 +272,80 @@ func check_levels():
 			var speed: float = levels[i].walk if part=="patrol" else levels[i].chase
 			check(absf((npc.stride-before)*0.56/PI-speed*0.5)<0.05,"%s speed at level %d" % [part,i])
 	game.start()
+
+func check_stamina():
+	# 廊下を往復する猫
+	var run := func(seconds: float, sprint: bool) -> float:
+		var distance := 0.0
+		for i in roundi(seconds/STEP):
+			var from: Vector2 = game.pos
+			var way := Vector2.RIGHT if game.facing.x>=0 else Vector2.LEFT
+			if absf(from.x)>2:
+				way = Vector2.LEFT if from.x>0 else Vector2.RIGHT
+				game.facing = way
+			game.keeper.position = Vector2(8,-6.4)
+			game.keeper.order(game.Owner.Mode.PATROL,game.keeper.position)
+			game.simulate(STEP,way,sprint)
+			distance += from.distance_to(game.pos)
+		return distance
+	game.start()
+	game.pos = Vector2.ZERO
+	game.hiding = -1
+	var distance: float = run.call(game.RUN_TIME-0.1,true)
+	check(not game.tired and absf(distance-3.6*(game.RUN_TIME-0.1))<0.1,"runs at full speed until out of breath")
+	run.call(0.2,true)
+	check(game.tired,"gets tired after running")
+	distance = run.call(1.0,true)
+	check(game.tired and not game.running and absf(distance-1.4)<0.05,"a tired cat only walks")
+	run.call(game.REST_TIME*game.RECOVERED-1.3,true)
+	check(game.tired,"stays tired until rested")
+	run.call(0.4,true)
+	check(not game.tired and game.running,"runs again after walking it off")
+	game.start()
+	game.stamina = 0.0
+	game.tired = true
+	wait_seconds(game.HIDDEN_REST_TIME*game.RECOVERED-0.1)
+	check(game.hiding==4 and game.tired,"hidden cat still catching its breath")
+	wait_seconds(0.2)
+	check(not game.tired,"recovers twice as fast while hidden")
+	game.start()
+	game.pos = Vector2(0,-7.36)
+	game.hiding = -1
+	game.keeper.position = Vector2(8,6.4)
+	for i in 60:
+		game.simulate(STEP,Vector2.UP,true)
+	check(game.stamina==1,"pushing against a wall costs nothing")
+	game.stamina = 0.2
+	game.tired = true
+	key(KEY_ESCAPE)
+	for i in 60:
+		game._physics_process(STEP)
+	check(is_equal_approx(game.stamina,0.2),"pause freezes stamina")
+	key(KEY_R)
+	check(game.stamina==1 and not game.tired,"retry restores stamina")
+
+func check_hurry():
+	var levels: Array = game.Owner.LEVELS
+	for i in levels.size():
+		var npc = game.Owner.new(game.room)
+		npc.level = i
+		npc.position = Vector2(-2.5,0)
+		npc.forward = Vector2.RIGHT
+		npc.hear(Vector2(2.5,0),6)
+		for j in 30:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		var speed: float = levels[i].chase if i>0 else levels[i].walk
+		check(absf(npc.position.distance_to(Vector2(-2.5,0))-speed*0.5)<0.05 and npc.look==0,"speed towards a noise at level %d" % i)
+		# 見失った場所への移動
+		npc = game.Owner.new(game.room)
+		npc.level = i
+		npc.position = Vector2(-2.5,0)
+		npc.forward = Vector2.RIGHT
+		npc.mode = npc.Mode.CHASE
+		npc.last_seen = Vector2(2.5,0)
+		for j in 30:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		check(npc.mode==npc.Mode.SEARCH and absf(npc.position.distance_to(Vector2(-2.5,0))-speed*0.5)<0.05,"speed towards the last sighting at level %d" % i)
 
 func check_look():
 	var levels: Array = game.Owner.LEVELS

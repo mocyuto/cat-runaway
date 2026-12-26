@@ -287,11 +287,14 @@ func play():
 	# Round up so a distance outside the bonus radius never appears inside it.
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
+	draw_stamina()
 	draw_level_up()
 	if game.web and game.mouse_free>1:
 		hint("画面をクリックすると、マウスで見回せるよ")
 	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
 		hint("のぞいてくる！  今のうちに反対側へ" if npc.timer<1.5 else "視線を切って逃げよう！")
+	elif game.tired and game.hiding<0:
+		hint("息切れして走れない！  隠れると早く回復するよ")
 	elif game.elapsed<6 and game.hiding==4:
 		hint("「おふろだよ〜」    W で前へ   ·   黄色い枠は猫の抜け穴")
 	elif game.hiding>=0:
@@ -308,6 +311,15 @@ func draw_score():
 	panel(Rect2(611,30,72,42),RED if bonus else TEAL,21)
 	label(Vector2(647,59),"×2" if bonus else "×1",23,CREAM,true,true)
 	label(Vector2(765,59),game.Record.format(game.tenths()),23,INK,true,true)
+
+func draw_stamina():
+	if game.stamina>=1:
+		return
+	panel(Rect2(26,95,247,36),RED if game.tired else DARK,18)
+	label(Vector2(46,119),"息切れ…" if game.tired else "体力",16,CREAM,true)
+	panel(Rect2(122,108,130,10),Color("fff6df40"),5)
+	# 角丸が崩れない最小幅
+	panel(Rect2(122,108,maxf(10,130*game.stamina),10),CREAM if game.tired else GOLD,5)
 
 func draw_level_up():
 	var level: int = game.keeper.level
