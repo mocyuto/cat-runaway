@@ -115,13 +115,13 @@ func segment(node: Node3D, a: Vector3, b: Vector3):
 	node.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
 	node.scale.y = a.distance_to(b)+0.088
 
-func animate_owner(stride: float, moving: bool, crouch: float, reach: float):
+func animate_owner(stride: float, moving: bool, crouch: float, reach: float, look := 0.0):
 	var sway := sin(stride) if moving else 0.0
 	var hip := Vector3(0,0.865+absf(sway)*0.024-0.505*crouch,0.145*crouch)
 	torso.position = hip
 	torso.rotation.x = -crouch*1.39
 	face.position = Vector3(0,0.73,-0.035-0.195*crouch)
-	face.rotation.x = crouch*1.23
+	face.rotation = Vector3(crouch*1.23,-look,0)
 	for i in 2:
 		var side := i*2-1
 		var foot := Vector3(side*0.133,maxf(0,side*sway)*0.088,-side*0.24*sway)

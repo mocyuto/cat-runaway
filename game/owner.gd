@@ -9,19 +9,22 @@ const SITES := [
 	[2,8], [Vector2(-8.5,5.75),Vector2(-6.5,6.875)],
 	[Vector2(-2,7.125),Vector2(1,5)], [6,Vector2(6,4.5)]
 ]
-# 経過秒ごとの巡回・追跡の速さ、発見までの秒数、走る音に気づく距離
+# 経過秒ごとの巡回・追跡の速さ、発見までの秒数、走る音に気づく距離、歩きながら見回す左右の角度
 # 追跡は猫の走り（毎秒3.6m）未満
 const LEVELS := [
-	{at=0.0,walk=1.2,chase=2.6,notice=0.8,hearing=4.0},
-	{at=30.0,walk=1.4,chase=2.8,notice=0.7,hearing=4.5},
-	{at=75.0,walk=1.6,chase=3.0,notice=0.6,hearing=5.0},
-	{at=120.0,walk=1.8,chase=3.3,notice=0.5,hearing=6.0},
+	{at=0.0,walk=1.2,chase=2.6,notice=0.8,hearing=4.0,look=0.0},
+	{at=30.0,walk=1.4,chase=2.8,notice=0.7,hearing=4.5,look=30.0},
+	{at=75.0,walk=1.6,chase=3.0,notice=0.6,hearing=5.0,look=45.0},
+	{at=120.0,walk=1.8,chase=3.3,notice=0.5,hearing=6.0,look=60.0},
 ]
 var room
 var level := 0
 var mode := Mode.PATROL
 var position := Vector2(-4.5,-0.5)
 var forward := Vector2.LEFT
+# 体の向きに対する顔の角度
+var look := 0.0
+var glance := 0.0
 var target := Vector2.ZERO
 var last_seen := Vector2.ZERO
 var timer := 0.0
@@ -87,9 +90,18 @@ func patrol():
 func point3(p: Vector2, height: float) -> Vector3:
 	return Vector3(p.x,height,p.y)
 
+func gaze() -> Vector2:
+	return forward.rotated(look)
+
+func look_around(dt: float, degrees := 0.0):
+	glance = glance+dt if degrees>0 else 0.0
+	look = move_toward(look,deg_to_rad(degrees)*sin(glance*TAU/2.5),dt*4)
+
 func sees(p: Vector2, facing: Vector2, hide: int) -> bool:
 	var diff := p-position
-	if diff.length()>7 or (diff.length()>0.42 and forward.dot(diff.normalized()) < cos(deg_to_rad(50))):
+	# 見回している間も体の正面は視野に残る
+	var ahead := maxf(forward.dot(diff.normalized()),gaze().dot(diff.normalized()))
+	if diff.length()>7 or (diff.length()>0.42 and ahead < cos(deg_to_rad(50))):
 		return false
 	# Walls, tabletops, cloth, legs and boxes all participate, even while peeking.
 	var eye := point3(position,lerpf(1.58,0.214,crouch))
@@ -165,10 +177,17 @@ func arrived():
 
 func search_step(dt: float):
 	if visible:
-		forward = forward.slerp(position.direction_to(last_seen),minf(1.0,dt*7))
+		# 顔と体の両方を猫の方へ
+		var toward := position.direction_to(last_seen)
+		var face := gaze().slerp(toward,minf(1.0,dt*7))
+		forward = forward.slerp(toward,minf(1.0,dt*7))
+		look = clampf(forward.angle_to(face),-PI/3,PI/3)
 	elif not path.is_empty():
-		advance(dt,LEVELS[level].chase if following_clue and inspect_id>=0 else LEVELS[level].walk)
+		var rushing := following_clue and inspect_id>=0
+		advance(dt,LEVELS[level].chase if rushing else LEVELS[level].walk)
+		look_around(dt,0.0 if rushing else LEVELS[level].look)
 	else:
+		look_around(dt)
 		if timer==0:
 			if mode==Mode.PATROL:
 				arrived()
@@ -209,6 +228,7 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 		Mode.PATROL, Mode.SEARCH:
 			if visible and alert>=0.9999 and inspect_id>=0:
 				# A head at the opening may already be visible from above.
+				look_around(dt)
 				if not path.is_empty():
 					advance(dt,LEVELS[level].chase)
 				else:
@@ -217,11 +237,13 @@ func tick(dt: float, p: Vector2, facing: Vector2, hide: int, previous: int) -> b
 			else:
 				search_step(dt)
 		Mode.CHASE:
+			look = 0.0
 			if position.distance_to(last_seen)>0.49 and not path.is_empty():
 				advance(dt,LEVELS[level].chase)
 			if position.distance_to(last_seen)>0.01:
 				forward = position.direction_to(last_seen)
 		Mode.PEEK:
+			look_around(dt)
 			timer += dt
 			if timer>=3.5 and reach_time<=0:
 				patrol()

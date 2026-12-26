@@ -58,6 +58,7 @@ func test():
 	check_patrol(0)
 	check_patrol(game.Owner.LEVELS.size()-1)
 	check_levels()
+	check_look()
 	check_sight()
 	check_gameplay(file)
 	game.sound.stop_all()
@@ -212,7 +213,7 @@ func check_levels():
 	for i in range(1,levels.size()):
 		var a: Dictionary = levels[i-1]
 		var b: Dictionary = levels[i]
-		check(b.at>a.at and b.walk>a.walk and b.chase>a.chase and b.notice<a.notice and b.hearing>a.hearing,"level %d is harder" % i)
+		check(b.at>a.at and b.walk>a.walk and b.chase>a.chase and b.notice<a.notice and b.hearing>a.hearing and b.look>a.look,"level %d is harder" % i)
 		game.start()
 		game.pos = Vector2(-7.6,-7.0)
 		game.elapsed = b.at-STEP*1.5
@@ -268,6 +269,68 @@ func check_levels():
 				npc.tick(STEP,cat,Vector2.UP,0 if part=="sighting" else -1,0)
 			var speed: float = levels[i].walk if part=="patrol" else levels[i].chase
 			check(absf((npc.stride-before)*0.56/PI-speed*0.5)<0.05,"%s speed at level %d" % [part,i])
+	game.start()
+
+func check_look():
+	var levels: Array = game.Owner.LEVELS
+	for i in levels.size():
+		var npc = game.Owner.new(game.room)
+		npc.level = i
+		npc.position = Vector2(-2.5,0)
+		npc.forward = Vector2.RIGHT
+		npc.order(npc.Mode.PATROL,Vector2(2.5,0))
+		var low := 0.0
+		var high := 0.0
+		for j in 150:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+			low = minf(low,npc.look)
+			high = maxf(high,npc.look)
+		var wide := deg_to_rad(levels[i].look)
+		check(absf(high-wide)<0.03 and absf(low+wide)<0.03,"looks both ways while walking at level %d" % i)
+		check(npc.forward.is_equal_approx(Vector2.RIGHT) and absf(npc.position.y)<0.001,"keeps walking straight at level %d" % i)
+	var npc = game.Owner.new(game.room)
+	npc.level = levels.size()-1
+	npc.position = Vector2.ZERO
+	npc.forward = Vector2.RIGHT
+	npc.order(npc.Mode.PATROL,Vector2(2.5,0),0)
+	npc.following_clue = true
+	for j in 30:
+		npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+	check(npc.look==0,"looks ahead while hurrying to a clue")
+	# 体の正面から75度横の猫
+	npc = game.Owner.new(game.room)
+	npc.level = levels.size()-1
+	npc.position = Vector2.ZERO
+	npc.forward = Vector2.RIGHT
+	npc.order(npc.Mode.PATROL,Vector2(2.5,0))
+	var cat := Vector2.RIGHT.rotated(deg_to_rad(75))*1.5
+	check(not npc.sees(cat,Vector2.UP,-1),"cat beside a walking owner is out of view")
+	npc.look = deg_to_rad(levels[-1].look)
+	var kept := true
+	var time := 0.0
+	while npc.mode!=npc.Mode.CHASE and time<2:
+		npc.tick(STEP,cat,Vector2.UP,-1,-1)
+		kept = kept and npc.visible
+		time += STEP
+	check(kept and absf(time-levels[-1].notice)<STEP*2 and npc.look==0,"a glance finds the cat and turns into a chase")
+	npc = game.Owner.new(game.room)
+	npc.position = Vector2.ZERO
+	npc.forward = Vector2.RIGHT
+	npc.look = deg_to_rad(levels[-1].look)
+	check(npc.sees(Vector2.RIGHT.rotated(deg_to_rad(-45))*1.6,Vector2.UP,-1),"still sees ahead while glancing away")
+	npc.level = levels.size()-1
+	npc.look *= -1
+	npc.order(npc.Mode.PATROL,Vector2(2.5,0))
+	var turned := 0.0
+	for j in 30:
+		npc.tick(STEP,Vector2.RIGHT.rotated(deg_to_rad(150))*0.4,Vector2.UP,-1,-1)
+		turned = maxf(turned,absf(npc.look))
+	check(turned<=PI/3+0.001,"head never turns past the shoulder")
+	game.start()
+	game.keeper.look = deg_to_rad(40)
+	game.display_play(0)
+	var front: Vector3 = -game.actors.face.global_basis.z
+	check(Vector2(front.x,front.z).normalized().dot(game.keeper.gaze())>0.999,"drawn face matches the gaze")
 	game.start()
 
 func check_sight():

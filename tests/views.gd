@@ -44,7 +44,10 @@ func run():
 	await snap("living")
 	game.elapsed = 121.0
 	game.keeper.adapt(game.elapsed)
+	game.keeper.look = deg_to_rad(60)
+	game.display_play(0)
 	await snap("level-up")
+	game.keeper.look = 0
 	game.elapsed = 72.4
 	game.keeper.level = 1
 	view(Vector2(-4.94,-2.54),-PI/2,Vector2(-6,-4))

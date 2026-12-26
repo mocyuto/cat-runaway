@@ -270,7 +270,7 @@ func display_play(dt: float):
 	actors.animate_cat(clock,stride,walking)
 	actors.person.position = Vector3(keeper.position.x,0,keeper.position.y)
 	actors.person.rotation.y = -Vector2.UP.angle_to(keeper.forward)
-	actors.animate_owner(keeper.stride,keeper.moving,keeper.crouch,clampf(keeper.reach_time*2,0,1))
+	actors.animate_owner(keeper.stride,keeper.moving,keeper.crouch,clampf(keeper.reach_time*2,0,1),keeper.look)
 	var cloth_distance := House.CURTAIN.grow(0.4).has_point(keeper.position)
 	room.curtain.rotation.x = sin(swish*12)*0.055*swish + (0.13 if cloth_distance else 0.0)
 	var low := hiding>=0 and hiding!=6
