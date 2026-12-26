@@ -6,7 +6,10 @@ const INK := Color("373133")
 const RED := Color("ca482d")
 const GOLD := Color("ffc454")
 const DARK := Color("213c3bef")
+const SITE := "https://yutosuzuki.com/games/cat-runaway/"
 const START := Rect2(102,451,346,73)
+const SHARE := Rect2(102,540,346,50)
+const TITLE := Rect2(102,597,346,40)
 const AGAIN := Rect2(468,388,344,60)
 const BACK := Rect2(468,466,344,60)
 const CONTINUE := Rect2(468,310,344,60)
@@ -20,6 +23,7 @@ var dragging := -1
 var regular: Font
 var bold: Font
 var enter_key := "↵"
+var open_url: Callable = OS.shell_open
 
 func _ready():
 	size = Vector2(1280,720)
@@ -78,7 +82,9 @@ func click(at: Vector2):
 				game.start()
 			elif not game.web and EXIT.has_point(at):
 				game.request_exit()
-			elif game.phase!=game.Phase.TITLE and Rect2(102,540,346,55).has_point(at):
+			elif game.phase==game.Phase.LOST and SHARE.has_point(at):
+				open_url.call(share_url())
+			elif game.phase==game.Phase.LOST and TITLE.has_point(at):
 				game.show_title()
 		game.Phase.PAUSE:
 			if CONTINUE.has_point(at):
@@ -97,6 +103,10 @@ func click(at: Vector2):
 						dragging = i
 						drag(at)
 						break
+
+func share_url() -> String:
+	var text := "「おふろはイヤ！」で %d 点とったよ！" % game.score()
+	return "https://x.com/intent/post?text=%s&url=%s" % [text.uri_encode(),SITE.uri_encode()]
 
 func toggle_sound():
 	game.sound.toggle_mute()
@@ -171,7 +181,8 @@ func cover():
 		if game.record.write_failed:
 			label(Vector2(275,441),"記録を保存できませんでした",14,RED,false,true)
 		button(START,"もう一度    "+enter_key,true)
-		label(Vector2(275,576),"タイトルに戻る",18,TEAL,true,true)
+		button(SHARE,"Xで共有")
+		label(Vector2(275,623),"タイトルに戻る",18,TEAL,true,true)
 
 func pause_menu():
 	draw_rect(Rect2(0,0,1280,720),Color("10242599"))
