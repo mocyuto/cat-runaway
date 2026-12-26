@@ -22,7 +22,7 @@ jobs:
       - name: タグからアプリのバージョンを設定
         if: github.event_name == 'push'
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           version="${GITHUB_REF_NAME#v}"
           sed -E -i '' "s|^(application/(short_)?version)=.*|\1=\"$version\"|" export_presets.cfg
 

@@ -19,7 +19,7 @@ func mixed() -> int:
 	return capture.get_pushed_frames()+capture.get_discarded_frames()
 
 func listen(seconds: float):
-	# Mixed audio time, not wall time. Mixing falls behind on a busy CI machine.
+	# 実時間ではなく処理済みの音声の長さで待機。負荷の高いCIでの遅れ対策
 	var target := mixed()+ceili(seconds*AudioServer.get_mix_rate())
 	var deadline := Time.get_ticks_msec()+30000
 	while mixed()<target and Time.get_ticks_msec()<deadline:

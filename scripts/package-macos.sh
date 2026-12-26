@@ -34,8 +34,9 @@ test -x "$bundle/Contents/MacOS/$executable"
 test -s "$bundle/Contents/Resources/$executable.pck"
 lipo "$bundle/Contents/MacOS/$executable" -verify_arch arm64
 if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
-  [[ "v$version" == "$GITHUB_REF_NAME" ]]
-  [[ "$(plutil -extract CFBundleVersion raw "$plist")" == "$version" ]]
+  # macOSのbash 3.2では [[ ]] の失敗がset -eの対象外
+  test "v$version" = "$GITHUB_REF_NAME"
+  test "$(plutil -extract CFBundleVersion raw "$plist")" = "$version"
 fi
 
 mkdir -p dist
