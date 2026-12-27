@@ -414,7 +414,7 @@ func draw_stamina():
 
 func draw_level_up():
 	var level: int = game.keeper.level
-	if level>0 and game.elapsed-game.Owner.LEVELS[level].at<3:
+	if level>0 and level<LEVEL_UP.size() and game.elapsed-game.Owner.LEVELS[level].at<3:
 		panel(Rect2(465,90,350,42),RED,21)
 		label(Vector2(640,118),LEVEL_UP[level],19,CREAM,true,true)
 
