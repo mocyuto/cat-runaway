@@ -58,6 +58,7 @@ func test():
 	check_routes()
 	check_openings()
 	check_patrol(0)
+	check_patrol(4)
 	check_patrol(game.Owner.LEVELS.size()-1)
 	check_levels()
 	check_look()
@@ -65,6 +66,8 @@ func test():
 	check_hurry()
 	check_boxes()
 	check_hopping()
+	check_feint()
+	check_ambush()
 	check_sight()
 	check_gameplay(file)
 	check_narrow_gaps()
@@ -256,15 +259,22 @@ func check_patrol(level: int):
 		if guard.tick(STEP,center,Vector2.UP,2,2):
 			caught = true
 			break
-	check(caught and guard.position.x>center.x,"reach the bed centre after going around at level %d" % level)
+	# 1回で箱が出る段階では、その場で捕獲
+	check(caught and (guard.position.x>center.x or guard.LEVELS[level].patience==1),"reach the bed centre after going around at level %d" % level)
 
 func check_levels():
 	var levels: Array = game.Owner.LEVELS
-	check(game.hud.LEVEL_UP.size()==levels.size(),"every level has a message")
+	check(levels.map(func(l): return l.patience)==[3,3,3,3,2,1] and levels.map(func(l): return l.tricks)==[false,false,false,false,true,true]
+		and levels[4].at==210 and levels[5].at==300,"tricks start at 3:30 and boxes come sooner")
+	check(game.hud.LEVEL_UP.size()==4,"no message at 3:30 and 5:00")
 	for i in range(1,levels.size()):
 		var a: Dictionary = levels[i-1]
 		var b: Dictionary = levels[i]
-		check(b.at>a.at and b.walk>a.walk and b.chase>a.chase and b.notice<a.notice and b.hearing>a.hearing and b.look>a.look,"level %d is harder" % i)
+		if i<4:
+			check(b.at>a.at and b.walk>a.walk and b.chase>a.chase and b.notice<a.notice and b.hearing>a.hearing and b.look>a.look,"level %d is harder" % i)
+		else:
+			check(b.at>a.at and b.walk>=a.walk and b.hearing>=a.hearing and b.pause<=a.pause and b.patience<a.patience
+				and ["chase","notice","look"].all(func(k): return b[k]==a[k]),"level %d is harder without a faster chase" % i)
 		game.start()
 		game.pos = Vector2(-7.6,-7.0)
 		game.elapsed = b.at-STEP*1.5
@@ -272,6 +282,18 @@ func check_levels():
 		check(game.keeper.level==i-1,"level %d waits for its time" % i)
 		game.simulate(STEP,Vector2.ZERO,false)
 		check(game.keeper.level==i,"level %d starts on time" % i)
+	check(levels[4].walk>levels[3].walk and levels[4].walk<levels[4].chase and levels[4].hearing>levels[3].hearing and levels[4].pause<levels[3].pause,"brisk patrol starts at 3:30")
+	# 部屋に着いてから次へ向かうまで
+	for i in [3,4]:
+		var npc = game.Owner.new(game.room)
+		npc.level = i
+		npc.position = Vector2(1.5,0.5)
+		npc.order(npc.Mode.PATROL,npc.position)
+		var time := 0.0
+		while npc.target==Vector2(1.5,0.5) and time<5:
+			npc.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+			time += STEP
+		check(absf(time-levels[i].pause)<STEP*2,"looks around for %.1f seconds at level %d" % [time,i])
 	check(levels[-1].chase<3.6,"cat can outrun the owner at the last level")
 	game.start()
 	check(game.keeper.level==0,"retry resets the level")
@@ -422,7 +444,7 @@ func check_boxes():
 	for stays in [true,false]:
 		game.start()
 		var npc = game.keeper
-		npc.findings[1] = npc.PATIENCE-1
+		npc.findings[1] = npc.LEVELS[0].patience-1
 		game.pos = Vector2(0.7,-5.2)
 		game.hiding = 1
 		npc.position = Vector2(-1.625,-4.75)
@@ -545,6 +567,19 @@ func check_boxes():
 		check((npc.mode==npc.Mode.PLUG)==(i==2),"visit %d to the same table" % (i+1))
 	npc.hear(npc.position,5)
 	check(npc.mode==npc.Mode.PLUG,"noise does not interrupt the box")
+	for case in [[4,2],[5,1]]:
+		var late = game.Owner.new(house)
+		late.level = case[0]
+		var visits := 0
+		while late.mode!=late.Mode.PLUG and visits<5:
+			visits += 1
+			late.used[3] = true
+			late.position = house.ENTRIES[3][0]
+			late.order(late.Mode.PATROL,late.position,3)
+			late.following_clue = true
+			for j in 5:
+				late.tick(STEP,Vector2(30,30),Vector2.UP,-1,-1)
+		check(visits==case[1],"level %d boxes a place after %d visits" % case)
 	# 出口のすぐ外にいた猫は、箱が閉じた後も歩ける
 	game.pos = Vector2(0,-5.6)
 	game.hiding = -1
@@ -585,14 +620,177 @@ func check_hopping():
 		check(game.elapsed<300,"cannot hop through %d forever from %s, running %s" % [spot[0],spot[1],run])
 	game.start()
 
+func check_feint():
+	var house = game.room
+	var away := Vector2(30,30)
+	for level in [3,4]:
+		var feints := 0
+		var opposite := true
+		var left := true
+		var quiet := true
+		var once := true
+		for i in 120:
+			var npc = game.Owner.new(house)
+			npc.level = level
+			var site: int = house.BOXED[i%6]
+			npc.position = house.ENTRIES[site][0]
+			npc.order(npc.Mode.PATROL,npc.position,site)
+			npc.following_clue = true
+			while npc.mode!=npc.Mode.PEEK:
+				npc.tick(STEP,away,Vector2.UP,-1,-1)
+			while npc.mode==npc.Mode.PEEK:
+				npc.tick(STEP,away,Vector2.UP,-1,-1)
+			if npc.doubt<0:
+				continue
+			feints += 1
+			var visits: Array = npc.visits.duplicate()
+			var checks: Dictionary = npc.checks.duplicate()
+			var from: float = npc.stride
+			while npc.doubt>=0:
+				npc.tick(STEP,away,Vector2.UP,-1,-1)
+			left = left and (npc.stride-from)*0.56/PI>2.9
+			while npc.mode!=npc.Mode.PEEK:
+				npc.tick(STEP,away,Vector2.UP,-1,-1)
+			opposite = opposite and npc.inspect_id==site and npc.position.distance_to(house.ENTRIES[site][1])<0.01
+			quiet = quiet and npc.visits==visits and npc.checks==checks
+			while npc.mode==npc.Mode.PEEK:
+				npc.tick(STEP,away,Vector2.UP,-1,-1)
+			once = once and npc.doubt<0
+		if level==3:
+			check(feints==0,"no feint before 3:30")
+		else:
+			check(feints>20 and feints<65,"feints about once in three peeks: %d of 120" % feints)
+			check(left,"walks away before coming back")
+			check(opposite,"peeks again from the opposite side")
+			check(quiet and once,"second peek is not counted as patrol and never repeats")
+	# テーブルから書斎の机へ向かうふりの途中
+	var pretend := func():
+		var npc = game.Owner.new(house)
+		npc.level = 4
+		while npc.doubt<0 or npc.patrol_room!=2 or npc.inspect_id!=3:
+			npc.position = Vector2(0,-3.5)
+			npc.inspect_id = 1
+			npc.again = false
+			npc.visits = [1,1,0,1,1,1,1,1,1]
+			npc.leave()
+		return npc
+	var npc = pretend.call()
+	npc.hear(npc.position+Vector2(1.5,0.5),5)
+	check(npc.doubt<0 and npc.mode==npc.Mode.SEARCH,"noise cancels the feint")
+	npc = pretend.call()
+	npc.position = Vector2(5.0,-5)
+	npc.forward = Vector2.RIGHT
+	npc.crouch = 1.0
+	npc.alert = 1.0
+	npc.tick(STEP,Vector2(6.4,-5),Vector2.UP,3,3)
+	check(npc.visible and npc.doubt<0 and npc.inspect_id==3,"a cat found on the way cancels the feint")
+	# 行き先が今いる部屋しか残っていなければ、ふりをしない
+	var stayed := true
+	for i in 60:
+		npc = game.Owner.new(house)
+		npc.level = 4
+		npc.position = Vector2(0,-3.5)
+		npc.inspect_id = 1
+		npc.visits = [1,0,1,1,1,1,1,1,1]
+		npc.leave()
+		stayed = stayed and npc.doubt<0
+	check(stayed,"no feint when only this room is left")
+
+func check_ambush():
+	var house = game.room
+	var away := Vector2(30,30)
+	for r in 9:
+		for door in house.openings(r):
+			var next: int = house.beyond(r,door)
+			if next<0 or not door in house.openings(next):
+				check(false,"door %s joins two rooms" % door)
+	# 廊下から逃げた猫。敷居の手前と奥
+	for case in [[Vector2(-2.6,0),Vector2(-3.6,0),3],[Vector2(-3.3,0.2),Vector2(-3.6,0),3],[Vector2(-0.1,-1.6),Vector2(0,-3.6),1],[Vector2(-0.1,1.7),Vector2(0.5,3.5),7]]:
+		var npc = game.Owner.new(house)
+		npc.level = 4
+		npc.position = Vector2(1,0.5)
+		check(npc.head_off(case[0],case[1]) and npc.mode==npc.Mode.SEARCH and house.room_index(npc.target)==case[2],"heads off the cat last seen at %s" % case[0])
+		check(npc.target.distance_to(case[0])>2.5,"goes deep into the room, not to the last sighting")
+		var time := 0.0
+		while not npc.path.is_empty() and time<10:
+			npc.tick(STEP,away,Vector2.UP,-1,-1)
+			time += STEP
+		check(time<4 and house.room_index(npc.position)==case[2],"arrives in %.1f seconds" % time)
+		for i in 1800:
+			npc.tick(STEP,away,Vector2.UP,-1,-1)
+		check(not npc.following_clue,"returns to patrol after the ambush")
+	# 先回り中の足音。逃げ続ければ予想を続け、引き返すか部屋の奥へ進めばそちらへ
+	for case in [[Vector2(-2.9,0),true],[Vector2(-4.5,0),true],[Vector2(-1.5,0),false],[Vector2(-5.5,-0.5),false]]:
+		var listener = game.Owner.new(house)
+		listener.position = Vector2(1,0.5)
+		listener.head_off(Vector2(-2.6,0),Vector2(-3.6,0))
+		listener.hear(case[0],8)
+		check(listener.guess_from.is_finite()==case[1] and (listener.target==case[0])!=case[1] and (not case[1] or house.room_index(listener.target)==3),"footsteps at %s keep the ambush: %s" % case)
+	# 予想地点はテーブルの脇でも手がかりとして扱わない
+	var guesser = game.Owner.new(house)
+	guesser.position = Vector2(-1.87,-1.03)
+	guesser.target = Vector2(0,-3.125)
+	guesser.mode = guesser.Mode.SEARCH
+	guesser.guess_from = Vector2(0.72,-3.06)
+	guesser.hear(Vector2(0.73,-6.2),8)
+	check(guesser.inspect_id<0,"a guess beside the table is not a clue")
+	# 走り続ける猫の足音で、先回りがすぐに消えないこと
+	var reached := 0
+	for i in 60:
+		game.start()
+		game.elapsed = 210.0
+		game.pos = Vector2(-1.5,0)
+		game.hiding = -1
+		game.keeper.position = Vector2(1.5,0.5)
+		game.keeper.forward = Vector2.LEFT
+		game.keeper.order(game.keeper.Mode.CHASE,game.pos)
+		game.keeper.alert = 1.0
+		var goals := [Vector2(-3.9,0),Vector2(-4.4,-1.5),Vector2(-4.85,-3.1),Vector2(-4.85,-4.5)]
+		var steps := 0
+		for j in 240:
+			if not goals.is_empty() and game.pos.distance_to(goals[0])<0.1:
+				goals.pop_front()
+			game.simulate(STEP,Vector2.ZERO if goals.is_empty() else game.pos.direction_to(goals[0]),true)
+			steps += int(game.keeper.guess_from.is_finite())
+		reached += int(steps*STEP>0.5)
+	print("ambush kept against a running cat ",reached," of 60")
+	check(reached>10,"an ambush survives the footsteps of a running cat")
+	# 予想できない見失い方
+	for case in [[Vector2(-2.6,0),Vector2(3.6,0)],[Vector2(0.5,0),Vector2(-3.6,0)],[Vector2(-5.95,-0.38),Vector2(-3.6,0)],[Vector2(7.78,-6.16),Vector2(3.6,0)]]:
+		var npc = game.Owner.new(house)
+		npc.position = Vector2(1,0.5)
+		check(not npc.head_off(case[0],case[1]),"no guess from %s moving %s" % case)
+	# 実際に廊下からリビングへ走る猫
+	for start in [120.0,210.0]:
+		var ambushes := 0
+		var chases := 0
+		for i in 40:
+			game.start()
+			game.elapsed = start
+			game.pos = Vector2(-1.5,0)
+			game.hiding = -1
+			game.keeper.position = Vector2(1.5,0.5)
+			game.keeper.forward = Vector2.LEFT
+			game.keeper.order(game.keeper.Mode.CHASE,game.pos)
+			game.keeper.alert = 1.0
+			for j in 90:
+				var goal := Vector2(-3.6,0) if game.pos.x>-3.4 else Vector2(-3.6,-2)
+				game.simulate(STEP,game.pos.direction_to(goal),true)
+				if game.keeper.mode==game.keeper.Mode.SEARCH:
+					break
+			chases += int(game.keeper.mode==game.keeper.Mode.SEARCH)
+			ambushes += int(game.keeper.target.distance_to(game.keeper.last_seen)>0.5)
+		check(chases==40 and (ambushes==0 if start<210 else (ambushes>8 and ambushes<32)),"from %d seconds, ambushes %d of %d" % [start,ambushes,chases])
+	game.start()
+
 func check_look():
 	var levels: Array = game.Owner.LEVELS
 	for i in levels.size():
 		var npc = game.Owner.new(game.room)
 		npc.level = i
-		npc.position = Vector2(-2.5,0)
+		npc.position = Vector2(-4.5,0)
 		npc.forward = Vector2.RIGHT
-		npc.order(npc.Mode.PATROL,Vector2(2.5,0))
+		npc.order(npc.Mode.PATROL,Vector2(4.5,0))
 		var low := 0.0
 		var high := 0.0
 		for j in 150:

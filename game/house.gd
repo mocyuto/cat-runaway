@@ -53,6 +53,27 @@ func room_index(p: Vector2) -> int:
 func center(index: int) -> Vector2:
 	return Vector2(index%3-1,floori(index/3.0)-1)*Vector2(6.5,5)
 
+# 部屋の出入口の中心。隣り合う部屋の間に必ず1つ
+func openings(index: int) -> Array[Vector2]:
+	var column := index%3
+	var row := floori(index/3.0)
+	var found: Array[Vector2] = []
+	if row>0:
+		found.append(Vector2(DOORS[column],NORTH[column] if row==1 else SOUTH[column]))
+	if row<2:
+		found.append(Vector2(DOORS[column],NORTH[column] if row==0 else SOUTH[column]))
+	if column>0:
+		found.append(Vector2(column*6-9,(row-1)*5))
+	if column<2:
+		found.append(Vector2(column*6-3,(row-1)*5))
+	return found
+
+func beyond(index: int, door: Vector2) -> int:
+	for i in ROOMS.size():
+		if i!=index and door in openings(i):
+			return i
+	return -1
+
 func build():
 	preload("res://game/interior.gd").new().build(self, art)
 	grid.region = Rect2i(-80,-60,161,121)
