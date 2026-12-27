@@ -109,4 +109,32 @@ func run():
 	game.set_phase(game.Phase.LOST)
 	game.display_result()
 	await snap("lost")
+	await touch_views()
 	quit()
+
+func touch_views():
+	root.size = Vector2i(1558,720)
+	game.set_touch(true)
+	await snap("touch-lost")
+	game.show_title()
+	await snap("touch-title")
+	game.start()
+	await snap("touch-start")
+	view(Vector2(-5,-3.86),0.92,Vector2(-8,-4))
+	game.elapsed = 72.4
+	game.stamina = 0.3
+	game.tired = true
+	await snap("touch-tired")
+	game.tired = false
+	game.fingers.mover = 0
+	game.fingers.runner = 1
+	game.fingers.origin = Vector2(90,500)
+	game.fingers.stick = Vector2(0.4,-0.8)
+	await snap("touch-run")
+	game.set_phase(game.Phase.PAUSE)
+	await snap("touch-map")
+	root.size = Vector2i(960,720)
+	game.set_phase(game.Phase.PLAY)
+	await snap("touch-tablet")
+	root.size = Vector2i(390,844)
+	await snap("touch-upright")

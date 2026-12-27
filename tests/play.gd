@@ -53,6 +53,7 @@ func test():
 	check(game.elapsed==0 and not FileAccess.file_exists(file),"discard attempt")
 	check(game.Record.format(2074)=="03:27.4","time format")
 	check_web()
+	check_touch()
 	check_scoring()
 	check_share()
 	check_routes()
@@ -103,6 +104,122 @@ func check_web():
 	check(game.sound.focused,"web sound returns with focus")
 	game.web = false
 	key(KEY_R)
+
+func finger(index: int, at: Vector2, pressed := true):
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = at+game.hud.position
+	event.pressed = pressed
+	game._input(event)
+
+func slide(index: int, at: Vector2):
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = at+game.hud.position
+	# ブラウザ版では別の指との差が入る値
+	event.relative = Vector2(900,-900)
+	game._input(event)
+
+func check_touch():
+	var hud = game.hud
+	var fingers = game.fingers
+	game.show_title()
+	finger(0,hud.START.get_center())
+	check(game.touch and game.phase==game.Phase.TITLE,"touch waits for the finger to lift")
+	finger(0,hud.START.get_center(),false)
+	check(game.phase==game.Phase.PLAY,"touch start")
+	var from: Vector2 = game.pos
+	var angle: float = game.yaw
+	finger(0,Vector2(200,500))
+	slide(0,Vector2(200,490))
+	check(fingers.direction()==Vector2.ZERO,"touch stick ignores a tiny slide")
+	slide(0,Vector2(200,300))
+	check(fingers.direction()==Vector2.UP and fingers.stick.length()<=1,"touch stick forward")
+	for i in 60:
+		game._physics_process(STEP)
+	var moved: Vector2 = game.pos-from
+	check(moved.length()>0.5 and moved.normalized().dot(Vector2.UP.rotated(-angle))>0.9,"touch walks where the camera looks")
+	finger(1,hud.run_center())
+	check(fingers.running() and fingers.mover==0,"touch run while moving")
+	slide(1,hud.run_center()+Vector2(50,0))
+	check(game.yaw<angle and fingers.running(),"touch look with the running finger")
+	finger(1,hud.run_center(),false)
+	check(not fingers.running() and fingers.direction()==Vector2.UP,"touch stop running")
+	finger(2,Vector2(900,400))
+	angle = game.yaw
+	slide(2,Vector2(850,400))
+	check(game.yaw>angle,"touch look")
+	finger(4,Vector2(300,600))
+	slide(4,Vector2(300,650))
+	finger(4,Vector2(300,650),false)
+	slide(0,Vector2(200,290))
+	check(fingers.direction()==Vector2.UP,"touch extra finger keeps moving")
+	finger(0,Vector2(200,290),false)
+	check(fingers.direction()==Vector2.ZERO,"touch stop")
+	finger(3,hud.PAUSE_TOUCH.get_center())
+	finger(3,hud.PAUSE_TOUCH.get_center(),false)
+	check(game.phase==game.Phase.PAUSE,"touch pause")
+	var track: Rect2 = hud.TRACKS[0]
+	var level: float = game.sound.music_level
+	finger(0,track.position)
+	slide(0,track.get_center())
+	check(is_equal_approx(game.sound.music_level,0.5),"touch volume")
+	finger(0,hud.AGAIN.get_center(),false)
+	check(hud.dragging<0 and game.phase==game.Phase.PAUSE,"touch volume release presses nothing")
+	game.sound.set_level(true,level)
+	finger(0,hud.CONTINUE.get_center())
+	finger(0,hud.CONTINUE.get_center(),false)
+	check(game.phase==game.Phase.PLAY,"touch resume")
+	finger(0,hud.START.get_center())
+	game.set_phase(game.Phase.LOST)
+	game.result_time = 0
+	finger(0,hud.START.get_center(),false)
+	finger(1,hud.START.get_center())
+	finger(1,hud.START.get_center(),false)
+	check(game.phase==game.Phase.LOST,"touch result survives a moving finger")
+	game.result_time = 2
+	finger(1,hud.START.get_center())
+	finger(1,hud.START.get_center(),false)
+	check(game.phase==game.Phase.PLAY,"touch retry")
+	finger(0,Vector2(200,500))
+	slide(0,Vector2(200,300))
+	game._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(game.phase==game.Phase.PAUSE and fingers.direction()==Vector2.ZERO,"touch pause drops held fingers")
+	game._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	game.set_phase(game.Phase.PLAY)
+	var size: Vector2i = root.size
+	root.size = Vector2i(390,844)
+	check(hud.upright and game.phase==game.Phase.PAUSE,"touch upright phone pauses")
+	finger(0,hud.CONTINUE.get_center())
+	finger(0,hud.CONTINUE.get_center(),false)
+	check(game.phase==game.Phase.PAUSE,"touch upright phone ignores buttons")
+	root.size = Vector2i(844,390)
+	finger(0,hud.CONTINUE.get_center())
+	root.size = Vector2i(390,844)
+	finger(0,hud.CONTINUE.get_center(),false)
+	check(game.phase==game.Phase.PAUSE,"touch turning the phone drops a held button")
+	root.size = Vector2i(844,390)
+	check(not hud.upright and hud.screen.size.x>1280 and is_equal_approx(hud.screen.get_center().x,640),"touch wide phone centres the HUD")
+	game.set_touch(false)
+	var shift := InputEventScreenTouch.new()
+	shift.pressed = true
+	# 画面のピクセルで表した位置
+	shift.position = Vector2(100,300)
+	game.set_phase(game.Phase.PLAY)
+	root.push_input(shift)
+	var there: Vector2 = root.get_final_transform()*(fingers.origin+hud.position)
+	check(game.touch and there.distance_to(shift.position)<2,"first touch lands under the finger %s" % there)
+	game.show_title()
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	mouse.position = root.get_final_transform()*(hud.START.get_center()+Vector2(150,0)+hud.position)
+	game.set_touch(true)
+	root.push_input(mouse)
+	check(not game.touch and game.phase==game.Phase.PLAY,"first mouse click lands under the pointer")
+	root.size = size
+	key(KEY_R)
+	check(not game.touch and hud.position==Vector2.ZERO and hud.screen.size==Vector2(1280,720),"keyboard returns to the desktop layout")
 
 func check_scoring():
 	game.start()

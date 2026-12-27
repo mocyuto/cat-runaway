@@ -26,6 +26,7 @@ var room := House.new()
 var actors := preload("res://game/actors.gd").new()
 var hud := preload("res://game/hud.gd").new()
 var sound := preload("res://game/sound.gd").new()
+var fingers := preload("res://game/touch.gd").new()
 var keeper: Owner
 var camera := Camera3D.new()
 var front: Array[Node3D] = []
@@ -55,6 +56,7 @@ var closing := false
 var web := OS.has_feature("web")
 var mouse_locked := false
 var mouse_free := 0.0
+var touch := false
 
 func _ready():
 	get_tree().auto_accept_quit = false
@@ -72,8 +74,11 @@ func _ready():
 		for k in [-1,1]:
 			room.art.ball(paw,Vector3(k*0.014,0.004,-0.013),Vector3(0.024,0.048,0.049),"fff3da")
 	hud.game = self
+	fingers.game = self
 	add_child(hud)
 	add_child(sound)
+	if web:
+		set_touch(bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches",true)))
 	show_title()
 
 func set_phase(next: Phase):
@@ -81,9 +86,34 @@ func set_phase(next: Phase):
 	mouse_locked = false
 	mouse_free = 0
 	hud.end_drag(false)
+	fingers.reset()
 	sound.change_phase(self)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if phase==Phase.PLAY else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if phase==Phase.PLAY and not touch else Input.MOUSE_MODE_VISIBLE
 	hud.queue_redraw()
+
+# 最後に使った操作方法への切り替え
+func set_touch(on: bool):
+	if touch==on:
+		return
+	touch = on
+	mouse_locked = false
+	mouse_free = 0
+	fingers.reset()
+	if touch:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.layout()
+
+# 切り替えで画面配置が変わっても、押した場所を保つHUD座標
+func switch_input(on: bool, at: Vector2) -> Vector2:
+	if touch==on:
+		return at-hud.position
+	var before := get_viewport().get_final_transform()
+	set_touch(on)
+	return get_viewport().get_final_transform().affine_inverse()*(before*at)-hud.position
+
+func look(relative: Vector2):
+	yaw -= relative.x*0.003*sensitivity
+	pitch = clampf(pitch-relative.y*0.0027*sensitivity,-0.9,0.73)
 
 func show_title():
 	set_phase(Phase.TITLE)
@@ -153,19 +183,29 @@ func request_exit():
 	get_tree().quit()
 
 func _input(event):
-	if event is InputEventMouseMotion and phase==Phase.PLAY:
-		yaw -= event.screen_relative.x*0.003*sensitivity
-		pitch = clampf(pitch-event.screen_relative.y*0.0027*sensitivity,-0.9,0.73)
+	if event is InputEventScreenTouch:
+		var at := switch_input(true,event.position)
+		if event.pressed:
+			fingers.press(event.index,at)
+		else:
+			fingers.release(event.index,at,event.canceled)
+	elif event is InputEventScreenDrag:
+		fingers.drag(event.index,event.position-hud.position)
+	elif event is InputEventMouseMotion and phase==Phase.PLAY:
+		if not touch:
+			look(event.screen_relative)
 	elif event is InputEventMouseMotion and phase==Phase.PAUSE:
 		hud.drag(event.position)
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			var at := switch_input(false,event.position)
 			if web and phase==Phase.PLAY:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			hud.click(event.position)
+			hud.click(at)
 		else:
 			hud.end_drag(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
+		set_touch(false)
 		match event.keycode:
 			KEY_M:
 				hud.toggle_sound()
@@ -204,7 +244,7 @@ func watch_mouse(dt: float):
 		mouse_free = 0.0 if locked else mouse_free+dt
 
 func _physics_process(dt):
-	if web:
+	if web and not touch:
 		watch_mouse(dt)
 	if phase==Phase.PLAY:
 		var keys := Vector2(
@@ -212,7 +252,8 @@ func _physics_process(dt):
 			int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W)))
 		var turn := int(Input.is_key_pressed(KEY_LEFT))-int(Input.is_key_pressed(KEY_RIGHT))
 		yaw += turn*dt*2.3
-		simulate(dt,keys.normalized().rotated(-yaw),Input.is_key_pressed(KEY_SHIFT))
+		var direction := fingers.direction() if touch else keys.normalized()
+		simulate(dt,direction.rotated(-yaw),fingers.running() or Input.is_key_pressed(KEY_SHIFT))
 		if phase==Phase.PLAY:
 			display_play(dt)
 	if phase!=Phase.PAUSE:

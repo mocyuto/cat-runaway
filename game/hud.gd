@@ -16,6 +16,10 @@ const CONTINUE := Rect2(468,310,344,60)
 const EXIT := Rect2(1166,26,88,42)
 const SOUND := Rect2(1001,26,151,42)
 const MUTE := Rect2(924,425,292,60)
+# スマホの指で押せる大きさ
+const PAUSE_TOUCH := Rect2(1104,20,150,76)
+const SOUND_TOUCH := Rect2(938,20,150,76)
+const SMALLEST_TOUCH := 19
 const TRACKS := [Rect2(940,277,260,6),Rect2(940,370,260,6)]
 
 const LEVEL_UP := ["","飼い主が本気になってきた！","飼い主がもっと本気になった！","飼い主が全力で探してる！"]
@@ -26,6 +30,9 @@ var regular: Font
 var bold: Font
 var enter_key := "↵"
 var open_url: Callable = OS.shell_open
+# HUDの座標で表した画面全体
+var screen := Rect2(0,0,1280,720)
+var upright := false
 
 func _ready():
 	size = Vector2(1280,720)
@@ -40,9 +47,41 @@ func _ready():
 		bold = SystemFont.new()
 		bold.font_names = PackedStringArray(["Hiragino Sans","Hiragino Kaku Gothic ProN"])
 		bold.font_weight = 800
+	get_viewport().size_changed.connect(layout)
+
+# スマホは画面全体に部屋を映し、HUDは中央に配置
+func layout():
+	var window := get_window()
+	var aspect := Window.CONTENT_SCALE_ASPECT_EXPAND if game.touch else Window.CONTENT_SCALE_ASPECT_KEEP
+	if window.content_scale_aspect!=aspect:
+		window.content_scale_aspect = aspect
+	# 高解像度のスマホで重くならないよう、部屋だけ720p相当で描画
+	window.scaling_3d_scale = minf(1.0,720.0/minf(window.size.x,window.size.y)) if game.touch else 1.0
+	var view := get_viewport_rect().size
+	position = ((view-size)/2).round()
+	screen = Rect2(-position,view)
+	upright = game.touch and view.y>view.x
+	if upright:
+		# 押したままの指が、案内の裏でボタンを決定するのを防止
+		end_drag(false)
+		game.fingers.reset()
+		if game.phase==game.Phase.PLAY:
+			game.set_phase(game.Phase.PAUSE)
+	queue_redraw()
+
+func run_center() -> Vector2:
+	return screen.end-Vector2(170,170)
+
+func sound_button() -> Rect2:
+	return SOUND_TOUCH if game.touch else SOUND
+
+func with_key(text: String, key: String) -> String:
+	return text if game.touch else text+"    "+key
 
 func label(at: Vector2, string: String, px: int, paint: Color, heavy := false, centered := false):
 	var font := bold if heavy else regular
+	if game.touch:
+		px = maxi(px,SMALLEST_TOUCH)
 	if centered:
 		at.x -= font.get_string_size(string,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x/2
 	draw_string(font,at,string,HORIZONTAL_ALIGNMENT_LEFT,-1,px,paint)
@@ -78,7 +117,7 @@ func sparkle(p: Vector2, s: float, paint: Color):
 func click(at: Vector2):
 	match game.phase:
 		game.Phase.TITLE,game.Phase.LOST:
-			if SOUND.has_point(at):
+			if sound_button().has_point(at):
 				toggle_sound()
 			elif START.has_point(at):
 				game.start()
@@ -100,11 +139,16 @@ func click(at: Vector2):
 			elif MUTE.has_point(at):
 				toggle_sound()
 			else:
-				for i in TRACKS.size():
-					if TRACKS[i].grow(19).has_point(at):
-						dragging = i
-						drag(at)
-						break
+				grab(at)
+
+func grab(at: Vector2):
+	if game.phase!=game.Phase.PAUSE:
+		return
+	for i in TRACKS.size():
+		if TRACKS[i].grow(32 if game.touch else 19).has_point(at):
+			dragging = i
+			drag(at)
+			break
 
 func share_url() -> String:
 	var text := "「おふろはイヤ！」で %d 点とったよ！" % game.score()
@@ -128,7 +172,7 @@ func end_drag(preview: bool):
 func sound_badge(rect: Rect2):
 	var silent: bool = game.sound.muted
 	panel(rect,RED if silent else DARK,22)
-	var p := rect.position+Vector2(25,21)
+	var p := rect.position+Vector2(25,floorf(rect.size.y/2))
 	draw_rect(Rect2(p-Vector2(9,4),Vector2(7,8)),CREAM)
 	draw_colored_polygon(PackedVector2Array([p+Vector2(-5,-4),p+Vector2(2,-9),
 		p+Vector2(2,9),p+Vector2(-5,4)]),CREAM)
@@ -138,15 +182,22 @@ func sound_badge(rect: Rect2):
 	else:
 		for radius in [7,12]:
 			draw_arc(p, radius,-0.74,0.74,12,CREAM,2,true)
-	label(p+Vector2(65,6),"M  解除" if silent else "M  消音",16,CREAM,true,true)
+	label(p+Vector2(65,6),("" if game.touch else "M  ")+("解除" if silent else "消音"),16,CREAM,true,true)
 
 func _draw():
-	if game.phase==game.Phase.PLAY:
+	if upright:
+		turn_sideways()
+	elif game.phase==game.Phase.PLAY:
 		play()
 	elif game.phase==game.Phase.PAUSE:
 		pause_menu()
 	else:
 		cover()
+
+func turn_sideways():
+	draw_rect(screen,TEAL)
+	paw(Vector2(640,230),70,GOLD,-0.24)
+	label(Vector2(640,440),"スマホを横にしてね",84,CREAM,true,true)
 
 func cover():
 	panel(Rect2(53,80,444,570),Color("48281538"),46)
@@ -154,7 +205,7 @@ func cover():
 	if not game.web:
 		panel(EXIT,DARK,22)
 		label(Vector2(1210,54),"終了",16,CREAM,true,true)
-	sound_badge(SOUND)
+	sound_badge(sound_button())
 	paw(Vector2(125,140),17,RED,-0.24)
 	label(Vector2(159,145),"C A T   R U N A W A Y",19,TEAL,true)
 	sparkle(Vector2(409,127),15,GOLD)
@@ -165,11 +216,11 @@ func cover():
 		paw(Vector2(414,314),25,GOLD,0.34)
 		label(Vector2(275,390),"逃げた時間  1秒につき1点",21,INK,true,true)
 		label(Vector2(275,422),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,21,RED,true,true)
-		button(START,"あそぶ    "+enter_key,true)
+		button(START,with_key("あそぶ",enter_key),true)
 		if game.record.best>0:
 			label(Vector2(275,555),"最高スコア   %d 点" % game.record.best,20,INK,true,true)
-		label(Vector2(275,587),"W A S D   移動       Shift   走る",17,TEAL,true,true)
-		label(Vector2(275,614),"マウス・トラックパッドで見回す",16,INK,false,true)
+		label(Vector2(275,587),"画面の左側をなぞって移動" if game.touch else "W A S D   移動       Shift   走る",17,TEAL,true,true)
+		label(Vector2(275,614),"右側をなぞって見回す" if game.touch else "マウス・トラックパッドで見回す",16,INK,false,true)
 	else:
 		label(Vector2(275,219),"つかまった！",49,TEAL,true,true)
 		label(Vector2(275,287),"%d 点" % game.score(),56,RED,true,true)
@@ -182,21 +233,21 @@ func cover():
 		label(Vector2(282,398),"%s   %d 点" % [caption,game.record.best],22,INK,true,true)
 		if game.record.write_failed:
 			label(Vector2(275,441),"記録を保存できませんでした",14,RED,false,true)
-		button(START,"もう一度    "+enter_key,true)
+		button(START,with_key("もう一度",enter_key),true)
 		button(SHARE,"Xで共有")
 		label(Vector2(275,623),"タイトルに戻る",18,TEAL,true,true)
 
 func pause_menu():
-	draw_rect(Rect2(0,0,1280,720),Color("10242599"))
+	draw_rect(screen,Color("10242599"))
 	panel(Rect2(421,98,438,524),CREAM,40)
 	label(Vector2(640,170),"ひとやすみ",39,TEAL,true,true)
 	label(Vector2(640,220),"視点の感度   %.1f  ×" % game.sensitivity,18,INK,true,true)
 	draw_line(Vector2(490,254),Vector2(790,254),TEAL,5,true)
 	draw_circle(Vector2(490+300*(game.sensitivity-0.3)/1.7,254),12,RED)
-	button(CONTINUE,"つづける    "+("Enter" if game.web else "Esc"),true)
-	button(AGAIN,"やり直す    R")
+	button(CONTINUE,with_key("つづける","Enter" if game.web else "Esc"),true)
+	button(AGAIN,with_key("やり直す","R"))
 	button(BACK,"タイトルに戻る")
-	label(Vector2(640,563),"WASD  移動     Shift  走る     ← →  視点",16,TEAL,true,true)
+	label(Vector2(640,563),"左側をなぞって移動、右側で見回す" if game.touch else "WASD  移動     Shift  走る     ← →  視点",16,TEAL,true,true)
 	label(Vector2(640,591),"現在  %d 点     最高スコア  %d 点" % [game.score(),game.record.best],17,TEAL,true,true)
 	draw_map()
 	draw_sound_menu()
@@ -213,7 +264,7 @@ func draw_sound_menu():
 		panel(track,Color("d8d3be"),3)
 		panel(Rect2(track.position,Vector2(level*track.size.x,6)),TEAL,3)
 		draw_circle(handle,12,RED)
-	button(MUTE,"音を出す    M" if game.sound.muted else "消音する    M")
+	button(MUTE,with_key("音を出す" if game.sound.muted else "消音する","M"))
 
 func draw_map():
 	var center := Vector2(210,340)
@@ -238,10 +289,12 @@ func draw_map():
 	var cat: Vector2 = center+game.pos*scale_m
 	draw_circle(cat,8,RED)
 	draw_line(cat,cat+Vector2.UP.rotated(-game.yaw)*17,RED,4,true)
-	paw(Vector2(87,492),10,RED)
-	label(Vector2(106,495),"現在地",15,INK,true)
-	draw_circle(Vector2(208,490),6,GOLD)
-	label(Vector2(226,495),"猫の抜け穴",15,INK,true)
+	# 文字が大きいスマホで箱と重ならない間隔
+	var gap := 22 if game.touch else 0
+	paw(Vector2(87-gap,492),10,RED)
+	label(Vector2(106-gap,495),"現在地",15,INK,true)
+	draw_circle(Vector2(208-gap,490),6,GOLD)
+	label(Vector2(226-gap,495),"猫の抜け穴",15,INK,true)
 	draw_box(Rect2(319,483,16,14))
 	label(Vector2(343,495),"箱",15,INK,true)
 
@@ -282,9 +335,15 @@ func play():
 	if alarm>0:
 		draw_circle(eye,alarm*8,GOLD)
 	label(Vector2(106,63),status,22,CREAM,true)
-	panel(Rect2(1117,24,138,45),DARK,23)
-	label(Vector2(1186,54),"Esc   休憩",17,CREAM,true,true)
-	sound_badge(Rect2(951,25,151,43))
+	if game.touch:
+		draw_touch()
+		panel(PAUSE_TOUCH,DARK,30)
+		label(PAUSE_TOUCH.get_center()+Vector2(0,9),"休憩",25,CREAM,true,true)
+		sound_badge(SOUND_TOUCH)
+	else:
+		panel(Rect2(1117,24,138,45),DARK,23)
+		label(Vector2(1186,54),"Esc   休憩",17,CREAM,true,true)
+		sound_badge(Rect2(951,25,151,43))
 	# Two slipper prints orbit the centre in camera-relative direction.
 	var offset: Vector2 = (npc.position-game.pos).rotated(game.yaw)
 	var dist: float = npc.position.distance_to(game.pos)
@@ -298,7 +357,7 @@ func play():
 		panel(Rect2(-5,-12,10,17),color,5)
 		draw_circle(Vector2(0,9),4,color)
 	draw_set_transform(Vector2.ZERO)
-	panel(Rect2(marker+Vector2(-32,27),Vector2(64,25)),DARK,12)
+	panel(Rect2(marker+Vector2(-32,27),Vector2(64,25)).grow(5 if game.touch else 0),DARK,12)
 	# Round up so a distance outside the bonus radius never appears inside it.
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
@@ -315,11 +374,24 @@ func play():
 	elif game.tired and game.hiding<0:
 		hint("息切れして走れない！  隠れると早く回復するよ")
 	elif game.elapsed<6 and game.hiding==4:
-		hint("「おふろだよ〜」    W で前へ   ·   黄色い枠は猫の抜け穴")
+		hint("「おふろだよ〜」    %s   ·   黄色い枠は猫の抜け穴" % ("左側を上になぞって前へ" if game.touch else "W で前へ"))
 	elif game.hiding>=0:
 		hint("足元をよく見て、逃げ道を探そう")
 	elif game.elapsed<16:
-		hint("Esc で家の地図   ·   走ると音で気づかれるよ")
+		hint("%sで家の地図   ·   走ると音で気づかれるよ" % ("「休憩」" if game.touch else "Esc "))
+
+func draw_touch():
+	var fingers = game.fingers
+	var held: bool = fingers.mover!=fingers.NONE
+	var base: Vector2 = fingers.origin if held else Vector2(screen.position.x+190,screen.end.y-180)
+	draw_circle(base,fingers.RADIUS,Color(DARK,0.45 if held else 0.3))
+	draw_arc(base,fingers.RADIUS,0,TAU,48,Color(CREAM,0.7),3,true)
+	draw_circle(base+fingers.stick*fingers.RADIUS,38,Color(CREAM,0.9 if held else 0.6))
+	var at := run_center()
+	var pressed: bool = fingers.running()
+	draw_circle(at,fingers.RUN_RADIUS,Color(RED,0.95) if pressed and not game.tired else Color(DARK,0.6))
+	draw_arc(at,fingers.RUN_RADIUS,0,TAU,48,Color(CREAM,0.7),3,true)
+	label(at+Vector2(0,10),"走る",28,Color(CREAM,0.45 if game.tired else 1.0),true,true)
 
 func draw_score():
 	var bonus: bool = game.in_bonus_range()
@@ -335,7 +407,7 @@ func draw_stamina():
 	if game.stamina>=1:
 		return
 	panel(Rect2(26,95,247,36),RED if game.tired else DARK,18)
-	label(Vector2(46,119),"息切れ…" if game.tired else "体力",16,CREAM,true)
+	label(Vector2(36 if game.touch else 46,119),"息切れ…" if game.tired else "体力",16,CREAM,true)
 	panel(Rect2(122,108,130,10),Color("fff6df40"),5)
 	# 角丸が崩れない最小幅
 	panel(Rect2(122,108,maxf(10,130*game.stamina),10),CREAM if game.tired else GOLD,5)
@@ -347,6 +419,7 @@ func draw_level_up():
 		label(Vector2(640,118),LEVEL_UP[level],19,CREAM,true,true)
 
 func hint(message: String):
-	var width := regular.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+64
+	var px := 24 if game.touch else 18
+	var width := regular.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+64
 	panel(Rect2(640-width/2,635,width,49),DARK,25)
-	label(Vector2(640,667),message,18,CREAM,false,true)
+	label(Vector2(640,667),message,px,CREAM,false,true)

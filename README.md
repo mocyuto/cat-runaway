@@ -42,11 +42,11 @@ mkdir -p dist
 godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 ```
 
-画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。17場面のPNGを `.tools/` に保存します。
+画面確認には `mkdir -p .tools` の後に `godot --script tests/views.gd` を実行します。25場面のPNGを `.tools/` に保存します。
 
 ## ブラウザ版
 
-キーボードのあるパソコンのブラウザで <https://yutosuzuki.com/games/cat-runaway/> を開くと遊べます。mainにマージすると自動で公開されます。公開時に、フォントは `game/*.gd` に書かれている文字と半角英数字・記号だけに絞ります。
+パソコンかスマホのブラウザで <https://yutosuzuki.com/games/cat-runaway/> を開くと遊べます。mainにマージすると自動で公開されます。公開時に、フォントは `game/*.gd` に書かれている文字と半角英数字・記号だけに絞ります。
 
 URLをXなどに貼ると、タイトルと画像のカードが出ます。画像は `web/ogp.png`、文言は `export_presets.cfg` の `html/head_include` にあります。
 
@@ -59,6 +59,15 @@ python3 -m http.server 8060 --bind 127.0.0.1 --directory dist/web
 ```
 
 Escで休憩し、Returnか「つづける」で再開します。別のタブやアプリに移ると自動で休憩になります。マウスで見回せないときは画面をクリックします。
+
+スマホは横向きで遊びます。縦向きにすると休憩になります。
+
+| タッチ操作 | 内容 |
+| --- | --- |
+| 画面の左側をなぞる | 歩く |
+| 「走る」を押し続ける | 移動中に走る。押したままなぞると見回せる |
+| 画面の右側をなぞる | 見回す |
+| 「休憩」「消音」 | 休憩・地図、消音・解除 |
 
 ## Mac版のリリース
 
