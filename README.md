@@ -48,6 +48,8 @@ godot --headless --export-release macOS "dist/Cat Runaway Sound.app"
 
 キーボードのあるパソコンのブラウザで <https://yutosuzuki.com/games/cat-runaway/> を開くと遊べます。mainにマージすると自動で公開されます。公開時に、フォントは `game/*.gd` に書かれている文字と半角英数字・記号だけに絞ります。
 
+URLをXなどに貼ると、タイトルと画像のカードが出ます。画像は `web/ogp.png`、文言は `export_presets.cfg` の `html/head_include` にあります。
+
 ローカルで動かす場合は次のコマンドを実行し、<http://localhost:8060> を開きます。`index.html` を直接開いても動きません。
 
 ```sh

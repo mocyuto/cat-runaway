@@ -59,7 +59,8 @@ jobs:
           "$GODOT" --headless --export-release Web dist/web/index.html 2>&1 | tee -a "$RUNNER_TEMP/build.log"
           # Godotはエラー時も終了コード0の場合あり
           if grep -Eq '^(SCRIPT )?ERROR:' "$RUNNER_TEMP/build.log"; then exit 1; fi
-          for file in index.html index.js index.wasm index.pck; do test -s "dist/web/$file"; done
+          cp web/ogp.png dist/web/
+          for file in index.html index.js index.wasm index.pck ogp.png; do test -s "dist/web/$file"; done
 
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
