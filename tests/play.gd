@@ -55,6 +55,7 @@ func test():
 	check_web()
 	check_touch()
 	check_scoring()
+	check_snack()
 	check_share()
 	check_routes()
 	check_openings()
@@ -247,10 +248,90 @@ func check_scoring():
 	check(game.score()==3 and game.tenths()==23,"pause freezes points and time")
 	key(KEY_R)
 	check(game.score()==0 and game.bonus_time==0 and game.record.best==0,"discarding a run clears bonus without saving")
-	check(game.Record.PATH!="user://best-time.dat","time records kept separate from points")
+	check(game.Record.PATH not in ["user://best-time.dat","user://best-score.dat"],"records from older rules kept separate")
+
+func check_snack():
+	var house = game.room
+	var snack = game.snack
+	for r in snack.SPOTS.size():
+		for p in snack.SPOTS[r]:
+			var path: PackedVector2Array = house.route(game.House.START,p)
+			var open: bool = not house.solid.any(func(rect): return rect.grow(0.3).has_point(p))
+			check(house.room_index(p)==r and house.hiding(p)<0 and open and not path.is_empty()
+				and path[-1].distance_to(p)<0.1,"snack spot is open and reachable %s" % p)
+	game.start()
+	check(not snack.out and game.score()==0,"no snack at the start")
+	# 飼い主の影響を除いて、おやつだけを進行
+	var here: int = house.room_index(game.pos)
+	var last := -1
+	var apart := true
+	var found := {}
+	for i in 200:
+		snack.tick(snack.timer,game.pos,here)
+		apart = apart and snack.out and snack.room not in [here,last]
+		last = snack.room
+		found[snack.spot] = true
+		snack.tick(snack.LIFE-0.1,game.pos,here)
+		apart = apart and snack.out
+		snack.tick(0.2,game.pos,here)
+		apart = apart and not snack.out
+	check(apart and snack.eaten==0,"snacks expire and move to another room away from the cat")
+	check(found.size()==16,"every other spot is used %d" % found.size())
+	game.start()
+	game.keeper.mode = game.keeper.Mode.SEARCH
+	game.keeper.path.clear()
+	snack.appear(here)
+	snack.spot = game.pos+Vector2(snack.REACH+0.05,0)
+	game.simulate(STEP,Vector2.ZERO,false)
+	check(snack.out and snack.eaten==0,"snack stays out of reach")
+	key(KEY_ESCAPE)
+	var left: float = snack.timer
+	for i in 60:
+		game._physics_process(STEP)
+	check(snack.timer==left,"pause freezes the snack")
+	key(KEY_ESCAPE)
+	snack.spot = game.pos
+	game.simulate(STEP,Vector2.ZERO,false)
+	game.display_play(0)
+	check(not snack.out and not snack.visible and snack.eaten==1 and game.score()==snack.POINTS,"eating a snack adds points once")
+	game.simulate(STEP,Vector2.ZERO,false)
+	check(snack.eaten==1 and is_equal_approx(snack.timer,snack.GAP-STEP),"next snack comes after a gap")
+	key(KEY_ESCAPE)
+	key(KEY_R)
+	check(snack.eaten==0 and not snack.out and game.score()==0,"retry clears snacks")
+	snack.tick(5.9,game.pos,here)
+	var early: bool = snack.out
+	snack.tick(0.2,game.pos,here)
+	check(not early and snack.out,"first snack after six seconds")
+	game.display_play(0)
+	game.show_title()
+	check(not snack.out and not snack.visible,"title clears the snack")
+	# 捕まる直前の飼い主と、出たままのおやつ
+	var saved = game.record
+	var file := "res://.tools/snack-%s.dat" % Time.get_ticks_usec()
+	game.record = game.Record.new(file)
+	game.start()
+	snack.appear(here)
+	snack.eaten = 2
+	game.pos = Vector2(0,-1)
+	game.hiding = -1
+	game.keeper.position = Vector2(0,-0.5)
+	game.keeper.forward = Vector2.UP
+	game.keeper.alert = 1
+	game.keeper.order(game.keeper.Mode.CHASE,game.pos)
+	wait_seconds(3)
+	game._physics_process(STEP)
+	check(game.phase==game.Phase.LOST and not snack.visible,"capture hides the snack")
+	check(game.score()>=30 and game.Record.new(file).best==game.score(),"capture saves snack points")
+	DirAccess.remove_absolute(file)
+	game.record = saved
+	game.start()
 
 func check_share():
 	var hud = game.hud
+	check(hud.rank(0)==hud.RANKS[0][1] and hud.rank(49)=="見習いにゃんこ" and hud.rank(50)=="かくれんぼ好き","rank changes exactly at its score")
+	check(hud.next_rank(42)=="次の称号まであと8点" and hud.next_rank(50)=="次の称号まであと50点","points to the next rank")
+	check(hud.rank(99999)=="伝説のにゃんこ" and hud.next_rank(800)=="いちばん上の称号！","top rank has nothing beyond")
 	var opened: Array[String] = []
 	hud.open_url = func(url: String): opened.append(url)
 	var at: Vector2 = hud.SHARE.get_center()
@@ -270,7 +351,7 @@ func check_share():
 	check(url.begins_with("https://x.com/intent/post?text=") and url.to_utf8_buffer().size()==url.length()
 		and not " " in url,"share address is encoded")
 	var parts := url.get_slice("?",1).split("&")
-	check(parts.size()==2 and parts[0].uri_decode()=="text=「おふろはイヤ！」で 42 点とったよ！"
+	check(parts.size()==2 and parts[0].uri_decode()=="text=「おふろはイヤ！」で 42 点とって、称号「見習いにゃんこ」をもらったよ！"
 		and parts[1].uri_decode()=="url=https://yutosuzuki.com/games/cat-runaway/","share text and game address")
 	hud.click(hud.TITLE.get_center())
 	check(game.phase==game.Phase.TITLE,"result returns to title")

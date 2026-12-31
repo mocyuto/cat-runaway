@@ -20,13 +20,14 @@ func in_bonus_range() -> bool:
 
 func score() -> int:
 	# Keep fractional seconds across changes of multiplier. Round only the total.
-	return floori(elapsed+bonus_time+0.00001)
+	return floori(elapsed+bonus_time+0.00001)+snack.points()
 
 var room := House.new()
 var actors := preload("res://game/actors.gd").new()
 var hud := preload("res://game/hud.gd").new()
 var sound := preload("res://game/sound.gd").new()
 var fingers := preload("res://game/touch.gd").new()
+var snack := preload("res://game/snack.gd").new()
 var keeper: Owner
 var camera := Camera3D.new()
 var front: Array[Node3D] = []
@@ -63,6 +64,8 @@ func _ready():
 	add_child(room)
 	room.build()
 	actors.build(self,room.art)
+	add_child(snack)
+	snack.build(room.art)
 	add_child(camera)
 	camera.near = 0.025
 	camera.far = 42
@@ -118,6 +121,7 @@ func look(relative: Vector2):
 func show_title():
 	set_phase(Phase.TITLE)
 	room.clear_boxes()
+	snack.reset()
 	keeper = Owner.new(room)
 	draw_boxes()
 	actors.person.visible = false
@@ -136,6 +140,7 @@ func show_title():
 func start():
 	sound.reset_chase()
 	room.clear_boxes()
+	snack.reset()
 	keeper = Owner.new(room)
 	pos = House.START
 	facing = Vector2.RIGHT
@@ -310,6 +315,8 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		keeper.moving = false
 	if in_bonus_range():
 		bonus_time += dt
+	if snack.tick(dt,pos,room.room_index(pos)):
+		sound.play_snack()
 	if caught:
 		set_phase(Phase.LOST)
 		record.finish(score())
@@ -336,6 +343,7 @@ func draw_boxes():
 
 func display_play(dt: float):
 	draw_boxes()
+	snack.display(clock)
 	actors.cat.position = Vector3(pos.x,0,pos.y)
 	actors.cat.rotation.y = -Vector2.UP.angle_to(facing)
 	actors.animate_cat(clock,stride,walking)
@@ -365,6 +373,7 @@ func display_play(dt: float):
 		front[i].position.y = -0.132+(sin(stride+i*PI)*0.012 if walking else 0.0)
 
 func display_result():
+	snack.hide()
 	for paw in front:
 		paw.hide()
 	actors.cat.show()

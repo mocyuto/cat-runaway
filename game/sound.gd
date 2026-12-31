@@ -8,6 +8,7 @@ var chase_music := AudioStreamPlayer.new()
 var paw := AudioStreamPlayer.new()
 var curtain := AudioStreamPlayer.new()
 var meow := AudioStreamPlayer.new()
+var snack := AudioStreamPlayer.new()
 var slipper := AudioStreamPlayer3D.new()
 var rustle := AudioStreamPlayer3D.new()
 var voice := AudioStreamPlayer3D.new()
@@ -33,6 +34,7 @@ func _ready():
 	paw.stream = preload("res://audio/paw.wav")
 	curtain.stream = preload("res://audio/curtain.wav")
 	meow.stream = preload("res://audio/meow.wav")
+	snack.stream = preload("res://audio/snack.wav")
 	slipper.stream = preload("res://audio/slipper.wav")
 	rustle.stream = curtain.stream
 	rustle.pitch_scale = 0.76
@@ -40,7 +42,7 @@ func _ready():
 	for source in [slipper,rustle,voice]:
 		# Distance is mixed below so a close step never overrides the volume setting.
 		source.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-	for node in [music,chase_music,paw,curtain,meow,slipper,rustle,voice,listener]:
+	for node in [music,chase_music,paw,curtain,meow,snack,slipper,rustle,voice,listener]:
 		add_child(node)
 	listener.make_current()
 	update_music()
@@ -52,7 +54,7 @@ func stop_effects(finish_line := false):
 	if not finish_line:
 		found_pending = false
 		voice.stop()
-	for source in [paw,curtain,meow,slipper,rustle]:
+	for source in [paw,curtain,meow,snack,slipper,rustle]:
 		source.stop()
 
 func stop_all():
@@ -168,6 +170,11 @@ func play_curtain():
 	if audible():
 		curtain.volume_db = -7.0+linear_to_db(effects_level)
 		curtain.play()
+
+func play_snack():
+	if audible():
+		snack.volume_db = -8.0+linear_to_db(effects_level)
+		snack.play()
 
 func place_listener(cat: Vector2, yaw: float, owner: Vector2):
 	listener.position = Vector3(cat.x,0.24,cat.y)

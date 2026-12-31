@@ -1,6 +1,6 @@
 extends RefCounted
-## Points are stored separately from the previous best time in tenths.
-const PATH := "user://best-score.dat"
+## おやつの得点を含む記録。それ以前の最高スコアや最長時間とは別ファイル
+const PATH := "user://best-score-snack.dat"
 var best := 0
 var updated := false
 var write_failed := false

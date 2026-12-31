@@ -42,6 +42,23 @@ func run():
 	game.bonus_time = 50.2
 	view(Vector2(-5.35,-0.54),0.83,Vector2(-7.5,-0.41))
 	await snap("living")
+	game.snack.appear(3)
+	game.snack.spot = Vector2(-4.3,-1.7)
+	game.snack.timer = 18
+	view(Vector2(-5.35,-0.54),-0.7,Vector2(-7.5,-0.41))
+	await snap("snack")
+	view(Vector2(-5.35,-0.54),-0.25,Vector2(-7.5,-0.41))
+	await snap("snack-side")
+	game.snack.timer = 4.3
+	game.display_play(0)
+	await snap("snack-hurry")
+	game.snack.cheer = 1
+	game.snack.leave()
+	game.display_play(0)
+	await snap("snack-eaten")
+	game.snack.cheer = 0
+	game.snack.appear(3)
+	view(Vector2(-5.35,-0.54),0.83,Vector2(-7.5,-0.41))
 	game.elapsed = 121.0
 	game.keeper.adapt(game.elapsed)
 	game.keeper.look = deg_to_rad(60)
@@ -101,6 +118,7 @@ func run():
 			await RenderingServer.frame_post_draw
 			frames += 1
 		print("fps ",frames*1000.0/(Time.get_ticks_msec()-started)," focused ",root.has_focus())
+	game.snack.eaten = 7
 	game.elapsed = 207.4
 	game.bonus_time = 125.8
 	game.record.best = game.score()
@@ -109,6 +127,12 @@ func run():
 	game.set_phase(game.Phase.LOST)
 	game.display_result()
 	await snap("lost")
+	# 一番長い称号と、保存に失敗した表示
+	game.snack.eaten = 2
+	game.record.updated = false
+	game.record.write_failed = true
+	await snap("lost-rank")
+	game.record.write_failed = false
 	await touch_views()
 	quit()
 
@@ -126,6 +150,7 @@ func touch_views():
 	game.tired = true
 	await snap("touch-tired")
 	game.tired = false
+	game.snack.appear(0)
 	game.fingers.mover = 0
 	game.fingers.runner = 1
 	game.fingers.origin = Vector2(90,500)
