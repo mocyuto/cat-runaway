@@ -333,9 +333,9 @@ func simulate(dt: float, direction: Vector2, sprint: bool):
 		set_phase(Phase.LOST)
 		record.finish(score())
 	if phase==Phase.PLAY:
-		sound.chasing = keeper.mode==Owner.Mode.CHASE
+		sound.update_chase(self)
 		sound.place_listener(pos,yaw,keeper.position)
-		sound.update_sighting(keeper)
+		sound.update_sighting(keeper,dt)
 		var step := floori(keeper.stride/PI)
 		if keeper.moving and old_step!=step:
 			sound.play_step(step)
