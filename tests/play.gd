@@ -56,6 +56,7 @@ func test():
 	check_touch()
 	check_scoring()
 	check_snack()
+	check_prank()
 	check_share()
 	check_routes()
 	check_openings()
@@ -82,7 +83,7 @@ func check_web():
 	for weight in ["Medium","Black"]:
 		var font: Font = load("res://fonts/ZenMaruGothic-%s.ttf" % weight)
 		var missing := ""
-		for name in ["hud","house"]:
+		for name in ["hud","house","prank"]:
 			for c in FileAccess.get_file_as_string("res://game/%s.gd" % name):
 				# The web build spells out this key.
 				if c.unicode_at(0)>32 and c!="↵" and not font.has_char(c.unicode_at(0)):
@@ -325,6 +326,75 @@ func check_snack():
 	check(game.score()>=30 and game.Record.new(file).best==game.score(),"capture saves snack points")
 	DirAccess.remove_absolute(file)
 	game.record = saved
+	game.start()
+
+func check_prank():
+	var house = game.room
+	var prank = game.prank
+	game.start()
+	for i in prank.SPOTS.size():
+		var p: Vector2 = prank.SPOTS[i]
+		var path: PackedVector2Array = house.route(game.House.START,p)
+		var apart: bool = not game.snack.SPOTS.any(func(room): return room.any(func(s): return s.distance_to(p)<prank.REACH+game.snack.REACH))
+		var open: bool = not game.House.BOXED.any(func(id): return game.keeper.beside(id,p))
+		apart = apart and not prank.SPOTS.any(func(s): return s!=p and s.distance_to(p)<3)
+		check(house.hiding(p)<0 and apart and open and not path.is_empty() and path[-1].distance_to(p)<0.2,"prank spot is open and reachable %s" % p)
+	game.start()
+	game.pos = prank.SPOTS[3]
+	game.hiding = -1
+	game.keeper.position = Vector2(9,6)
+	game.keeper.path.clear()
+	game.keeper.timer = -9
+	wait_seconds(0.9)
+	check(prank.done.is_empty() and prank.near==3 and game.keeper.mode==game.Owner.Mode.PATROL,"nothing falls before one second")
+	wait_seconds(0.2)
+	check(prank.done==[3] and prank.points()==20 and game.score()==21,"standing still pulls one prank")
+	check(game.keeper.mode==game.Owner.Mode.SEARCH and game.keeper.target==prank.SPOTS[3],"crash carries across the house")
+	wait_seconds(2)
+	check(prank.done==[3],"each prank works once")
+	key(KEY_ESCAPE)
+	key(KEY_R)
+	check(prank.done.is_empty() and game.score()==0 and prank.marks[3].visible and prank.falls[3]==0,"retry restores pranks")
+	game.pos = prank.SPOTS[3]
+	game.hiding = -1
+	wait_seconds(0.8)
+	game.simulate(STEP,Vector2.RIGHT,false)
+	check(prank.held==0 and prank.near==3,"moving starts the wait over")
+	game.pos = prank.SPOTS[3]
+	wait_seconds(0.8)
+	key(KEY_ESCAPE)
+	for i in 60:
+		game._physics_process(STEP)
+	check(prank.done.is_empty(),"pause stops the prank")
+	key(KEY_R)
+	game.pos = prank.SPOTS[3]
+	game.hiding = -1
+	for i in 120:
+		game.simulate(STEP,Vector2.LEFT,true)
+	check(prank.done.is_empty(),"pushing against a wall is not standing still")
+	for mode in [game.Owner.Mode.CHASE,game.Owner.Mode.PEEK,game.Owner.Mode.PLUG,game.Owner.Mode.SEARCH]:
+		game.start()
+		game.pos = prank.SPOTS[0]
+		game.hiding = -1
+		game.keeper.position = Vector2(1.5,0.5)
+		game.keeper.forward = Vector2.DOWN
+		game.keeper.order(mode,Vector2(1.5,0.5),1 if mode in [game.Owner.Mode.PEEK,game.Owner.Mode.PLUG] else -1)
+		if mode==game.Owner.Mode.SEARCH:
+			game.keeper.guess_from = Vector2(-2,-5)
+		prank.near = 0
+		prank.held = prank.HOLD
+		game.keeper.last_seen = game.keeper.target
+		if mode==game.Owner.Mode.CHASE:
+			# 猫が見えている追跡
+			game.keeper.position = Vector2(-4.2,-4.6)
+			game.keeper.forward = game.keeper.position.direction_to(game.pos)
+			game.keeper.alert = 1
+		game.simulate(STEP,Vector2.ZERO,false)
+		var came: bool = game.keeper.mode==game.Owner.Mode.SEARCH and game.keeper.target==prank.SPOTS[0]
+		check(prank.done==[0] and came==(mode==game.Owner.Mode.SEARCH),"crash calls an owner in mode %d only when free, even heading off" % mode)
+	game.display_play(1)
+	game.show_title()
+	check(prank.done.is_empty() and prank.marks[0].visible,"title restores pranks")
 	game.start()
 
 func check_share():
