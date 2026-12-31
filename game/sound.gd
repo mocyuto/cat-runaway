@@ -2,6 +2,11 @@ extends Node
 
 const FOUND := preload("res://audio/found.wav")
 const LOST_CAT := preload("res://audio/lost.wav")
+# 追跡の曲に切り替わる距離と、通常の曲に戻る距離。境目での頻繁な切り替わり防止
+const NEAR := 4.0
+const AWAY := 5.0
+# 「見つけた！」の後、「どこ行ったの？」まで空ける秒数。一続きのセリフに聞こえるのを防止
+const LINE_GAP := 2.0
 
 var music := AudioStreamPlayer.new()
 var chase_music := AudioStreamPlayer.new()
@@ -15,6 +20,7 @@ var rustle := AudioStreamPlayer3D.new()
 var voice := AudioStreamPlayer3D.new()
 var listener := AudioListener3D.new()
 var spotted := false
+var line_gap := 0.0
 var found_pending := false
 var meow_pending := false
 
@@ -24,6 +30,7 @@ var muted := false
 var focused := true
 var music_db := -6.0
 var target_db := -6.0
+var near := false
 var chasing := false
 var chase_mix := 0.0
 var in_play := false
@@ -66,6 +73,8 @@ func stop_all():
 
 func reset_chase():
 	spotted = false
+	line_gap = 0.0
+	near = false
 	chasing = false
 	chase_mix = 0.0
 	chase_music.stop()
@@ -126,12 +135,18 @@ func change_phase(game):
 	var finish_line: bool = game.phase==game.Phase.LOST and voice.playing and (voice.stream==FOUND or found_pending)
 	stop_effects(finish_line)
 	in_play = game.phase==game.Phase.PLAY
-	chasing = in_play and game.keeper.mode==game.Owner.Mode.CHASE
+	chasing = false
+	if in_play:
+		update_chase(game)
 	target_db = -10.0 if in_play else -6.0
 	if game.phase==game.Phase.LOST and audible():
 		meow_pending = true
 		if not finish_line:
 			play_next_line()
+
+func update_chase(game):
+	near = game.pos.distance_to(game.keeper.position)<=(AWAY if near else NEAR)
+	chasing = near or game.keeper.mode==game.Owner.Mode.CHASE
 
 func play_next_line():
 	if found_pending and audible():
@@ -144,7 +159,8 @@ func play_next_line():
 		meow.play()
 	meow_pending = false
 
-func update_sighting(owner):
+func update_sighting(owner, dt: float):
+	line_gap = LINE_GAP if voice.playing and voice.stream==FOUND else maxf(0,line_gap-dt)
 	# Full detection includes looking under furniture. Brief occlusion and
 	# investigating a noise alone do not count as losing sight of the cat.
 	if not spotted and owner.visible and owner.alert>=0.9999:
@@ -152,7 +168,7 @@ func update_sighting(owner):
 		found_pending = audible()
 		if not voice.playing:
 			play_next_line()
-	elif spotted and not owner.visible and owner.alert<=0.0 and not voice.playing:
+	elif spotted and not owner.visible and owner.alert<=0.0 and not voice.playing and not found_pending and line_gap==0:
 		spotted = false
 		if audible():
 			voice.stream = LOST_CAT

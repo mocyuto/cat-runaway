@@ -41,6 +41,24 @@ func step_at(x: float, angle: float) -> Vector2:
 	sound.play_step(1)
 	return await peak()
 
+func check_near():
+	game.start()
+	var owner = game.keeper
+	check(not sound.chasing,"normal music at the start")
+	for step in [[4.1,false],[4.0,true],[4.9,true],[5.1,false],[4.9,false],[3.9,true]]:
+		owner.position = game.pos+Vector2(step[0],0)
+		sound.update_chase(game)
+		check(sound.chasing==step[1],"owner %.1f m away, chase music %s" % step)
+	owner.position = game.pos+Vector2(4.5,0)
+	game.set_phase(game.Phase.PAUSE)
+	check(not sound.chasing,"normal music while paused nearby")
+	game.set_phase(game.Phase.PLAY)
+	check(sound.chasing,"resume nearby")
+	owner.position = game.pos+Vector2(6.5,0)
+	owner.mode = owner.Mode.CHASE
+	sound.update_chase(game)
+	check(sound.chasing,"distant chase keeps chase music")
+
 func check_chase():
 	# Stand still behind the sofa. First the owner looks down the gap, then
 	# the sofa blocks the view. Use the real detection and loss of sight logic.
@@ -52,7 +70,7 @@ func check_chase():
 	owner.forward = Vector2.LEFT
 	for i in 42:
 		game.simulate(1.0/60,Vector2.ZERO,false)
-	check(owner.alert>0 and not sound.chasing and not sound.chase_music.playing,"no chase music before detection")
+	check(owner.alert>0 and owner.mode!=owner.Mode.CHASE and sound.chasing,"nearby owner starts chase music before detection")
 	for i in 8:
 		game.simulate(1.0/60,Vector2.ZERO,false)
 	await listen(0.35)
@@ -78,7 +96,11 @@ func check_chase():
 	owner.position = Vector2(-7.6,-1)
 	owner.forward = Vector2.DOWN
 	game.simulate(1.0/60,Vector2.ZERO,false)
-	check(owner.mode==owner.Mode.SEARCH and not sound.chasing,"loss of sight ends chase")
+	check(owner.mode==owner.Mode.SEARCH and sound.chasing,"nearby search keeps chase music")
+	owner.position = Vector2(-8.625,-5)
+	owner.forward = Vector2.UP
+	game.simulate(1.0/60,Vector2.ZERO,false)
+	check(owner.mode==owner.Mode.SEARCH and not sound.chasing,"chase music ends once the owner is far")
 	sound._process(0.25)
 	var fading: float = sound.chase_mix
 	owner.position = Vector2(-5.55,2.125)
@@ -87,8 +109,8 @@ func check_chase():
 		game.simulate(1.0/60,Vector2.ZERO,false)
 	sound._process(0.02)
 	check(fading>0 and fading<1 and sound.chase_mix>fading,"spotting the cat again reverses the fade")
-	owner.position = Vector2(-7.6,-1)
-	owner.forward = Vector2.DOWN
+	owner.position = Vector2(-8.625,-5)
+	owner.forward = Vector2.UP
 	game.simulate(1.0/60,Vector2.ZERO,false)
 	await listen(0.95)
 	capture.clear_buffer()
@@ -110,6 +132,20 @@ func check_chase():
 	game.start()
 	check(not sound.chase_music.playing and not sound.music.stream_paused and sound.chase_mix==0,"immediate retry clears the previous chase")
 
+# 飼い主を、猫が見える場所か見えない場所に固定
+func watch(seconds: float, seen: bool):
+	for i in roundi(seconds*60):
+		game.keeper.position = Vector2(-5.55,2.125) if seen else Vector2(-7.6,-1)
+		game.keeper.forward = Vector2.LEFT if seen else Vector2.UP
+		game.simulate(1.0/60,Vector2.ZERO,false)
+
+# 見失ったまま、セリフが終わるまで待機
+func watch_line():
+	var deadline := Time.get_ticks_msec()+30000
+	while sound.voice.playing and Time.get_ticks_msec()<deadline:
+		watch(1.0/60,false)
+		await process_frame
+
 func check_voice():
 	game.start()
 	sound.set_level(true,0)
@@ -127,18 +163,35 @@ func check_voice():
 	var level := await peak()
 	check(level.length()>0.01 and sound.voice.playing and sound.voice.stream==sound.FOUND,"audible found line on detection")
 	await listen(0.95)
-	game.simulate(1.0/60,Vector2.ZERO,false)
+	watch(2.1,true)
 	check(not sound.voice.playing and sound.spotted,"found line plays once")
-	owner.position = Vector2(-7.6,-1)
-	owner.forward = Vector2.DOWN
-	for i in 10:
-		game.simulate(1.0/60,Vector2.ZERO,false)
+	watch(0.2,false)
 	check(not sound.voice.playing and sound.spotted,"brief occlusion does not trigger a question")
 	capture.clear_buffer()
-	for i in 16:
-		game.simulate(1.0/60,Vector2.ZERO,false)
+	watch(0.25,false)
 	level = await peak()
-	check(level.length()>0.01 and sound.voice.playing and sound.voice.stream==sound.LOST_CAT,"audible question on losing the cat")
+	check(level.length()>0.01 and sound.voice.playing and sound.voice.stream==sound.LOST_CAT,"audible question soon after a long chase")
+	# 「見つけた！」の最中に見失う場面
+	game.start()
+	watch(0.9,true)
+	check(sound.voice.playing and sound.voice.stream==sound.FOUND,"found line on a new attempt")
+	await watch_line()
+	watch(1.8,false)
+	check(not sound.voice.playing and sound.spotted and game.keeper.alert==0,"silence after the found line ends")
+	watch(0.3,false)
+	check(sound.voice.playing and sound.voice.stream==sound.LOST_CAT,"question after the silence")
+	# 「どこ行ったの？」の最中に見つけて、また見失う場面。stop()で、終わってから次のセリフに移る直前の1コマを再現
+	watch(0.9,true)
+	watch(0.5,false)
+	sound.voice.stop()
+	watch(1.0/60,false)
+	check(not sound.voice.playing and sound.found_pending and sound.spotted,"question is not repeated before the found line")
+	sound.play_next_line()
+	check(sound.voice.playing and sound.voice.stream==sound.FOUND,"found line follows the question")
+	await watch_line()
+	watch(2.1,false)
+	check(sound.voice.playing and sound.voice.stream==sound.LOST_CAT,"question again after losing the cat")
+	owner = game.keeper
 	owner.position = Vector2(-5.55,2.125)
 	owner.forward = Vector2.LEFT
 	for i in 50:
@@ -265,6 +318,7 @@ func run():
 	capture.clear_buffer()
 	level = await peak()
 	check(level.length()<0.0001,"no lingering sounds on retry")
+	check_near()
 	await check_chase()
 	await check_voice()
 	AudioServer.remove_bus_effect(0,0)
