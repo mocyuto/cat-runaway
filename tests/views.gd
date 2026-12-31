@@ -57,6 +57,7 @@ func run():
 	game.display_play(0)
 	await snap("snack-eaten")
 	game.snack.cheer = 0
+	await prank_views()
 	game.snack.appear(3)
 	view(Vector2(-5.35,-0.54),0.83,Vector2(-7.5,-0.41))
 	game.elapsed = 121.0
@@ -135,6 +136,21 @@ func run():
 	game.record.write_failed = false
 	await touch_views()
 	quit()
+
+func prank_views():
+	for i in game.prank.SPOTS.size():
+		# 部屋の中央側から見た、落とす前と後
+		var at: Vector2 = game.prank.SPOTS[i]
+		var away: Vector2 = at.direction_to(game.room.center(game.room.room_index(at)))
+		view(at+away.rotated(0.45)*1.1,Vector2.UP.angle_to(-away)*-1,at+away*3)
+		await snap("prank-%d" % i)
+		game.prank.near = i
+		game.prank.held = 0.6
+		await snap("prank-%d-near" % i)
+		game.prank.tick(1,at,true)
+		game.display_play(1)
+		await snap("prank-%d-done" % i)
+	game.prank.reset()
 
 func touch_views():
 	root.size = Vector2i(1558,720)

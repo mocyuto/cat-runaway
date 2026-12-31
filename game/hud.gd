@@ -242,8 +242,8 @@ func cover():
 		label(Vector2(275,250),"%d 点" % points,52,RED,true,true)
 		label(Vector2(275,288),"「%s」" % rank(points),27,TEAL,true,true)
 		label(Vector2(275,313),next_rank(points),17,RED,true,true)
-		label(Vector2(275,341),"逃げた時間   "+game.Record.format(game.tenths()),18,INK,true,true)
-		label(Vector2(275,364),"2倍の時間   %s     おやつ   %d こ" % [game.Record.format(floori(game.bonus_time*10+0.00001)),game.snack.eaten],16,TEAL,false,true)
+		label(Vector2(275,341),"逃げた時間  %s    2倍  %s" % [game.Record.format(game.tenths()),game.Record.format(floori(game.bonus_time*10+0.00001))],18,INK,true,true)
+		label(Vector2(275,364),"おやつ  %d こ     いたずら  %d / %d" % [game.snack.eaten,game.prank.done.size(),game.prank.SPOTS.size()],16,TEAL,false,true)
 		panel(Rect2(97,374,356,42),GOLD,21)
 		if game.record.updated:
 			paw(Vector2(128,398),12,RED,-0.25)
@@ -298,6 +298,11 @@ func draw_map():
 		var rect: Rect2 = game.House.HIDES[i]
 		draw_box(Rect2(center+rect.position*scale_m,rect.size*scale_m))
 	# 部屋の名前が読めるよう、文字より先に描画
+	for i in game.prank.SPOTS.size():
+		if i not in game.prank.done:
+			# 壁の線と重ならないよう、部屋の内側寄り
+			var at: Vector2 = game.prank.SPOTS[i]
+			draw_mark(center+at.move_toward(game.room.center(game.room.room_index(at)),0.6)*scale_m)
 	if game.snack.out:
 		draw_fish(center+game.snack.spot*scale_m,14,Color("4fa3d1"))
 	for i in game.House.ROOMS.size():
@@ -383,6 +388,7 @@ func play():
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
 	draw_stamina()
+	draw_hold()
 	# 足跡のマークを隠さないよう、同じ場所に片方だけ表示
 	if leveled_up():
 		draw_level_up()
@@ -396,6 +402,8 @@ func play():
 		hint("画面をクリックすると、マウスで見回せるよ")
 	elif npc.mode==npc.Mode.PEEK and npc.inspect_id==game.hiding:
 		hint("のぞいてくる！  今のうちに反対側へ" if npc.timer<1.5 else "視線を切って逃げよう！")
+	elif game.prank.near>=0 and game.hiding<0 and not pursuit:
+		hint("じっとすると%sよ  ·  大きな音で飼い主が来る！" % game.prank.NAMES[game.prank.near][0])
 	elif game.tired and game.hiding<0:
 		hint("息切れして走れない！  隠れると早く回復するよ")
 	elif game.elapsed<6 and game.hiding==4:
@@ -437,9 +445,24 @@ func draw_fish(p: Vector2, s: float, paint: Color):
 	draw_set_transform(Vector2.ZERO)
 	draw_circle(p+Vector2(s*0.55,-s*0.1),s*0.12,CREAM)
 
+# まだいたずらしていない物の「！」
+func draw_mark(p: Vector2):
+	draw_colored_polygon(PackedVector2Array([p+Vector2(-3,-9),p+Vector2(3,-9),p+Vector2(1.5,2),p+Vector2(-1.5,2)]),RED)
+	draw_circle(p+Vector2(0,6),2.2,RED)
+
+func draw_hold():
+	var prank = game.prank
+	if prank.held>0:
+		panel(Rect2(520,690,240,18),DARK,9)
+		panel(Rect2(524,694,maxf(10,232*prank.held/prank.HOLD),10),GOLD,5)
+
 func draw_snack():
 	var snack = game.snack
-	if snack.cheer>0:
+	var prank = game.prank
+	if prank.cheer>0:
+		panel(Rect2(465,90,350,42),GOLD,21)
+		label(Vector2(640,119),"%s！  +%d点" % [prank.NAMES[prank.last][1],prank.POINTS],20,INK,true,true)
+	elif snack.cheer>0:
 		panel(Rect2(465,90,350,42),GOLD,21)
 		draw_fish(Vector2(505,111),16,TEAL)
 		label(Vector2(655,119),"おやつゲット！  +%d点" % snack.POINTS,20,INK,true,true)

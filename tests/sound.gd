@@ -238,6 +238,16 @@ func run():
 	level = await peak()
 	check(level.length()>0.01 and game.snack.eaten==1,"chime on eating a snack")
 	game.start()
+	await listen(0.25)
+	capture.clear_buffer()
+	game.pos = game.prank.SPOTS[1]
+	game.hiding = -1
+	game.prank.near = 1
+	game.prank.held = 0.99
+	game.simulate(1.0/60,Vector2.ZERO,false)
+	level = await peak()
+	check(level.length()>0.01 and game.prank.done==[1],"crash on a prank")
+	game.start()
 	game.pos = Vector2(0,-4.75)
 	game.hiding = 1
 	game.keeper.position = Vector2(0,-3.5)
