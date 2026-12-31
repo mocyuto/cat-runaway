@@ -23,6 +23,11 @@ const SMALLEST_TOUCH := 19
 const TRACKS := [Rect2(940,277,260,6),Rect2(940,370,260,6)]
 
 const LEVEL_UP := ["","飼い主が本気になってきた！","飼い主がもっと本気になった！","飼い主が全力で探してる！"]
+# 称号と、もらえる得点
+const RANKS := [
+	[0,"見習いにゃんこ"],[50,"かくれんぼ好き"],[100,"すきま名人"],[200,"廊下の忍者"],
+	[350,"おふろ嫌いの達人"],[550,"つかまらない猫"],[800,"伝説のにゃんこ"]
+]
 
 var game
 var dragging := -1
@@ -150,8 +155,17 @@ func grab(at: Vector2):
 			drag(at)
 			break
 
+func rank(points: int) -> String:
+	return RANKS.filter(func(r): return r[0]<=points).back()[1]
+
+func next_rank(points: int) -> String:
+	for r in RANKS:
+		if r[0]>points:
+			return "次の称号まであと%d点" % (r[0]-points)
+	return "いちばん上の称号！"
+
 func share_url() -> String:
-	var text := "「おふろはイヤ！」で %d 点とったよ！" % game.score()
+	var text := "「おふろはイヤ！」で %d 点とって、称号「%s」をもらったよ！" % [game.score(),rank(game.score())]
 	return "https://x.com/intent/post?text=%s&url=%s" % [text.uri_encode(),SITE.uri_encode()]
 
 func toggle_sound():
@@ -214,25 +228,29 @@ func cover():
 		label(Vector2(97,247),"おふろは",76,TEAL,true)
 		label(Vector2(95,342),"イヤ！",101,RED,true)
 		paw(Vector2(414,314),25,GOLD,0.34)
-		label(Vector2(275,390),"逃げた時間  1秒につき1点",21,INK,true,true)
-		label(Vector2(275,422),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,21,RED,true,true)
+		label(Vector2(275,379),"逃げた時間  1秒につき1点",20,INK,true,true)
+		label(Vector2(275,407),"飼い主から%dm以内なら2倍！" % game.BONUS_RADIUS,20,RED,true,true)
+		label(Vector2(275,435),"おやつを取ると+%d点！" % game.snack.POINTS,20,RED,true,true)
 		button(START,with_key("あそぶ",enter_key),true)
 		if game.record.best>0:
-			label(Vector2(275,555),"最高スコア   %d 点" % game.record.best,20,INK,true,true)
+			label(Vector2(275,555),"最高 %d 点   「%s」" % [game.record.best,rank(game.record.best)],20,INK,true,true)
 		label(Vector2(275,587),"画面の左側をなぞって移動" if game.touch else "W A S D   移動       Shift   走る",17,TEAL,true,true)
 		label(Vector2(275,614),"右側をなぞって見回す" if game.touch else "マウス・トラックパッドで見回す",16,INK,false,true)
 	else:
-		label(Vector2(275,219),"つかまった！",49,TEAL,true,true)
-		label(Vector2(275,287),"%d 点" % game.score(),56,RED,true,true)
-		label(Vector2(275,322),"逃げた時間   "+game.Record.format(game.tenths()),19,INK,true,true)
-		label(Vector2(275,347),"うち2倍の時間   "+game.Record.format(floori(game.bonus_time*10+0.00001)),16,TEAL,false,true)
-		panel(Rect2(97,360,356,58),GOLD,29)
+		var points: int = game.score()
+		label(Vector2(275,196),"つかまった！",36,TEAL,true,true)
+		label(Vector2(275,250),"%d 点" % points,52,RED,true,true)
+		label(Vector2(275,288),"「%s」" % rank(points),27,TEAL,true,true)
+		label(Vector2(275,313),next_rank(points),17,RED,true,true)
+		label(Vector2(275,341),"逃げた時間   "+game.Record.format(game.tenths()),18,INK,true,true)
+		label(Vector2(275,364),"2倍の時間   %s     おやつ   %d こ" % [game.Record.format(floori(game.bonus_time*10+0.00001)),game.snack.eaten],16,TEAL,false,true)
+		panel(Rect2(97,374,356,42),GOLD,21)
 		if game.record.updated:
-			paw(Vector2(128,394),15,RED,-0.25)
+			paw(Vector2(128,398),12,RED,-0.25)
 		var caption: String = "新記録" if game.record.updated else "最高スコア"
-		label(Vector2(282,398),"%s   %d 点" % [caption,game.record.best],22,INK,true,true)
+		label(Vector2(282,403),"%s   %d 点" % [caption,game.record.best],21,INK,true,true)
 		if game.record.write_failed:
-			label(Vector2(275,441),"記録を保存できませんでした",14,RED,false,true)
+			label(Vector2(275,438),"記録を保存できませんでした",14,RED,false,true)
 		button(START,with_key("もう一度",enter_key),true)
 		button(SHARE,"Xで共有")
 		label(Vector2(275,623),"タイトルに戻る",18,TEAL,true,true)
@@ -279,6 +297,9 @@ func draw_map():
 	for i in game.room.plugged:
 		var rect: Rect2 = game.House.HIDES[i]
 		draw_box(Rect2(center+rect.position*scale_m,rect.size*scale_m))
+	# 部屋の名前が読めるよう、文字より先に描画
+	if game.snack.out:
+		draw_fish(center+game.snack.spot*scale_m,14,Color("4fa3d1"))
 	for i in game.House.ROOMS.size():
 		var p := center+Vector2((i%3-1)*104,(i/3-1)*83)
 		label(p+Vector2(0,5),game.House.ROOMS[i],13,INK,true,true)
@@ -362,7 +383,11 @@ func play():
 	label(marker+Vector2(0,46),"%.1f m" % (ceilf(dist*10)/10),14,CREAM,true,true)
 	draw_score()
 	draw_stamina()
-	draw_level_up()
+	# 足跡のマークを隠さないよう、同じ場所に片方だけ表示
+	if leveled_up():
+		draw_level_up()
+	else:
+		draw_snack()
 	if trapped:
 		hint("箱でふさがれる！  早く外へ出て！")
 	elif plugging:
@@ -375,6 +400,8 @@ func play():
 		hint("息切れして走れない！  隠れると早く回復するよ")
 	elif game.elapsed<6 and game.hiding==4:
 		hint("「おふろだよ〜」    %s   ·   黄色い枠は猫の抜け穴" % ("左側を上になぞって前へ" if game.touch else "W で前へ"))
+	elif game.snack.seen==1 and game.snack.out and game.snack.LIFE-game.snack.timer<5:
+		hint("おやつが出たよ！  消える前に取ると+%d点" % game.snack.POINTS)
 	elif game.hiding>=0:
 		hint("足元をよく見て、逃げ道を探そう")
 	elif game.elapsed<16:
@@ -403,6 +430,33 @@ func draw_score():
 	label(Vector2(647,59),"×2" if bonus else "×1",23,CREAM,true,true)
 	label(Vector2(765,59),game.Record.format(game.tenths()),23,INK,true,true)
 
+func draw_fish(p: Vector2, s: float, paint: Color):
+	draw_colored_polygon(PackedVector2Array([p+Vector2(-0.45,0)*s,p+Vector2(-1.1,-0.5)*s,p+Vector2(-1.1,0.5)*s]),paint)
+	draw_set_transform(p,0,Vector2(1,0.55))
+	draw_circle(Vector2(s*0.15,0),s*0.8,paint)
+	draw_set_transform(Vector2.ZERO)
+	draw_circle(p+Vector2(s*0.55,-s*0.1),s*0.12,CREAM)
+
+func draw_snack():
+	var snack = game.snack
+	if snack.cheer>0:
+		panel(Rect2(465,90,350,42),GOLD,21)
+		draw_fish(Vector2(505,111),16,TEAL)
+		label(Vector2(655,119),"おやつゲット！  +%d点" % snack.POINTS,20,INK,true,true)
+	elif snack.out:
+		var hurry: bool = snack.timer<=snack.HURRY
+		panel(Rect2(425,90,430,42),RED if hurry else DARK,21)
+		draw_fish(Vector2(457,111),16,CREAM if hurry else GOLD)
+		# カメラから見た、おやつの方向
+		var angle := Vector2.UP.angle_to((snack.spot-game.pos).rotated(game.yaw))
+		var points := PackedVector2Array()
+		for corner in [Vector2(0,-13),Vector2(10,10),Vector2(0,4),Vector2(-10,10)]:
+			points.append(Vector2(500,111)+corner.rotated(angle))
+		draw_colored_polygon(points,CREAM)
+		label(Vector2(590,118),game.House.ROOMS[snack.room],19,CREAM,true,true)
+		label(Vector2(698,118),"%.1f m" % snack.spot.distance_to(game.pos),19,CREAM,true,true)
+		label(Vector2(795,118),"あと%d秒" % ceili(snack.timer),19,CREAM,true,true)
+
 func draw_stamina():
 	if game.stamina>=1:
 		return
@@ -412,11 +466,13 @@ func draw_stamina():
 	# 角丸が崩れない最小幅
 	panel(Rect2(122,108,maxf(10,130*game.stamina),10),CREAM if game.tired else GOLD,5)
 
-func draw_level_up():
+func leveled_up() -> bool:
 	var level: int = game.keeper.level
-	if level>0 and level<LEVEL_UP.size() and game.elapsed-game.Owner.LEVELS[level].at<3:
-		panel(Rect2(465,90,350,42),RED,21)
-		label(Vector2(640,118),LEVEL_UP[level],19,CREAM,true,true)
+	return level>0 and level<LEVEL_UP.size() and game.elapsed-game.Owner.LEVELS[level].at<3
+
+func draw_level_up():
+	panel(Rect2(465,90,350,42),RED,21)
+	label(Vector2(640,118),LEVEL_UP[game.keeper.level],19,CREAM,true,true)
 
 func hint(message: String):
 	var px := 24 if game.touch else 18
